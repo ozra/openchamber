@@ -98,6 +98,7 @@ interface CaptureGraph {
     gain: GainNode | null;
     pending: Int16Array;
     started: boolean;
+    cancelStart?: (reason?: Error) => void;
 }
 
 const emptyGraph = (): CaptureGraph => ({
@@ -153,12 +154,9 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
     }, [config.onPcmSegment, config.onError]);
 
     const graphRef = useRef<CaptureGraph>(emptyGraph());
+    const startPromiseRef = useRef<Promise<void> | null>(null);
 
-    const start = useCallback(async () => {
-        if (graphRef.current.started) {
-            return;
-        }
-
+    const beginCapture = useCallback(async (): Promise<void> => {
         if (
             typeof navigator === 'undefined' ||
             !navigator.mediaDevices ||
@@ -172,42 +170,65 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
             throw new Error('AudioContext unavailable');
         }
 
-        const stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-                channelCount: 1,
-                noiseSuppression: true,
-                echoCancellation: true,
-                autoGainControl: true,
-            },
-        });
-
+        // Construct/resume inside the user's gesture, before permission waits.
+        // Publish ownership before either await so Cancel can retire this start.
+        const graph = emptyGraph();
         const context = new AudioContextCtor();
-        try {
-            if (context.state === 'suspended') {
-                await context.resume().catch(() => undefined);
+        graph.context = context;
+        graphRef.current = graph;
+        const resumed = (async () => {
+            try {
+                await context.resume();
+                return null;
+            } catch (error) {
+                return error instanceof Error ? error : new Error(String(error));
             }
+        })();
+        let captureReady = () => {};
+        const firstSamples = new Promise<void>((resolve) => {
+            captureReady = resolve;
+        });
+        const cancelled = new Promise<never>((_resolve, reject) => {
+            graph.cancelStart = (reason) => reject(reason || new Error('Dictation capture cancelled'));
+        });
+        void resumed.then((error) => { if (error) graph.cancelStart?.(error); });
+        // Permission can outlive cancellation; keep the rejection observed.
+        void cancelled.catch(() => undefined);
+        try {
+            const stream = await Promise.race([navigator.mediaDevices.getUserMedia({
+                audio: {
+                    channelCount: 1,
+                    noiseSuppression: true,
+                    echoCancellation: true,
+                    autoGainControl: true,
+                },
+            }).then((stream) => {
+                if (graphRef.current !== graph) {
+                    stream.getTracks().forEach((track) => track.stop());
+                    throw new Error('Dictation capture cancelled');
+                }
+                return stream;
+            }), cancelled]);
+
+            if (graphRef.current !== graph) {
+                stream.getTracks().forEach((track) => track.stop());
+                throw new Error('Dictation capture cancelled');
+            }
+            graph.stream = stream;
 
             const source = context.createMediaStreamSource(stream);
             const processor = context.createScriptProcessor(4096, 1, 1);
             const gain = context.createGain();
             gain.gain.value = 0;
 
-            graphRef.current = {
-                stream,
-                context,
-                source,
-                processor,
-                gain,
-                pending: new Int16Array(0),
-                started: true,
-            };
+            Object.assign(graph, { source, processor, gain, started: true });
 
             processor.onaudioprocess = (event) => {
-                const graph = graphRef.current;
-                if (!graph.started) {
+                if (graphRef.current !== graph || !graph.started) {
                     return;
                 }
                 const input = event.inputBuffer.getChannelData(0);
+                if (input.length === 0 || context.state !== 'running') return;
 
                 let sumSquares = 0;
                 for (let i = 0; i < input.length; i++) {
@@ -224,13 +245,34 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
                     graph.pending = graph.pending.slice(CHUNK_SAMPLES);
                     onPcmSegmentRef.current(int16ToBase64(chunk));
                 }
+                // Keep the first samples before announcing capture readiness.
+                if (stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)) {
+                    captureReady();
+                }
             };
 
             source.connect(processor);
             processor.connect(gain);
             gain.connect(context.destination);
+            const resumeError = await Promise.race([resumed, cancelled]);
+            if (resumeError) throw resumeError;
+            if (context.state !== 'running') throw new Error('Microphone audio context is not running');
+            // A running context with a connected graph can still take a callback
+            // to become usable on Firefox. Do not invite speech before that.
+            const timeout = setTimeout(() => graph.cancelStart?.(new Error('Microphone did not deliver audio samples')), 10000);
+            try {
+                await Promise.race([firstSamples, cancelled]);
+            } finally {
+                clearTimeout(timeout);
+            }
+            if (graphRef.current !== graph) throw new Error('Dictation capture cancelled');
+            graph.cancelStart = undefined;
         } catch (error) {
-            stream.getTracks().forEach((track) => {
+            graph.started = false;
+            safeDisconnect(graph.processor);
+            safeDisconnect(graph.source);
+            safeDisconnect(graph.gain);
+            graph.stream?.getTracks().forEach((track) => {
                 try {
                     track.stop();
                 } catch {
@@ -242,13 +284,27 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
             } catch {
                 // no-op
             }
-            graphRef.current = emptyGraph();
+            if (graphRef.current === graph) graphRef.current = emptyGraph();
             throw error instanceof Error ? error : new Error(String(error));
         }
     }, [emitLevel]);
 
+    const start = useCallback((): Promise<void> => {
+        if (startPromiseRef.current) return startPromiseRef.current;
+        if (graphRef.current.started) return Promise.resolve();
+        const pendingStart = beginCapture();
+        startPromiseRef.current = pendingStart;
+        void pendingStart.finally(() => {
+            if (startPromiseRef.current === pendingStart) startPromiseRef.current = null;
+        }).catch(() => undefined);
+        return pendingStart;
+    }, [beginCapture]);
+
     const stop = useCallback(async () => {
         const graph = graphRef.current;
+        graphRef.current = emptyGraph();
+        startPromiseRef.current = null;
+        graph.cancelStart?.();
         graph.started = false;
         emitLevel(0);
 
@@ -285,11 +341,6 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
             }
         }
 
-        // A new capture may have started while the old context was closing;
-        // only clear the ref if it still points at the graph we tore down.
-        if (graphRef.current === graph) {
-            graphRef.current = emptyGraph();
-        }
     }, [emitLevel]);
 
     useEffect(() => {
@@ -302,15 +353,7 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
 
     return useMemo(
         () => ({
-            start: async () => {
-                try {
-                    await start();
-                } catch (err) {
-                    const normalized = err instanceof Error ? err : new Error(String(err));
-                    onErrorRef.current?.(normalized);
-                    throw normalized;
-                }
-            },
+            start,
             stop,
             subscribeLevel,
         }),

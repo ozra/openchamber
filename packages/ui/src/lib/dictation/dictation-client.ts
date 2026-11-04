@@ -12,7 +12,7 @@ import { openRuntimeWebSocket } from '@/lib/relay/runtime-socket';
 import { type RelayTunnelWebSocket } from '@/lib/relay/tunnel-client';
 
 export interface DictationStartOptions {
-    provider?: 'local' | 'openai-compatible';
+    provider?: 'local' | 'openai-compatible' | 'native-streaming';
     language?: string;
     localModel?: string;
     openaiCompatible?: {
@@ -80,7 +80,13 @@ export class DictationClient {
     private readonly pendingFinishes = new Map<string, PendingFinish>();
     private readonly connectionListeners = new Set<ConnectionStatusListener>();
     private readonly partialListeners = new Set<PartialListener>();
-    private activeDictations = 0;
+    private readonly errorListeners = new Set<(dictationId: string, error: Error) => void>();
+    private readonly activeDictations = new Set<string>();
+    private readonly idleCloseDelayMs: number;
+
+    constructor({ idleCloseDelayMs = IDLE_CLOSE_DELAY_MS }: { idleCloseDelayMs?: number } = {}) {
+        this.idleCloseDelayMs = idleCloseDelayMs;
+    }
 
     get isConnected(): boolean {
         return this.socket?.readyState === WebSocket.OPEN;
@@ -98,6 +104,11 @@ export class DictationClient {
         return () => {
             this.partialListeners.delete(listener);
         };
+    }
+
+    onStreamError(listener: (dictationId: string, error: Error) => void): () => void {
+        this.errorListeners.add(listener);
+        return () => { this.errorListeners.delete(listener); };
     }
 
     async ensureConnected(): Promise<void> {
@@ -211,13 +222,13 @@ export class DictationClient {
         options: DictationStartOptions,
     ): Promise<void> {
         await this.ensureConnected();
-        this.activeDictations += 1;
+        this.activeDictations.add(dictationId);
         this.clearIdleCloseTimer();
 
         return new Promise<void>((resolve, reject) => {
             const timeout = setTimeout(() => {
                 this.pendingStarts.delete(dictationId);
-                this.releaseDictation();
+                this.releaseDictation(dictationId);
                 reject(new Error('Dictation start timed out'));
             }, START_TIMEOUT_MS);
 
@@ -228,7 +239,7 @@ export class DictationClient {
                 },
                 reject: (error) => {
                     clearTimeout(timeout);
-                    this.releaseDictation();
+                    this.releaseDictation(dictationId);
                     reject(error);
                 },
             timeout });
@@ -236,7 +247,7 @@ export class DictationClient {
             if (!this.send({ type: 'start', dictationId, format, options })) {
                 clearTimeout(timeout);
                 this.pendingStarts.delete(dictationId);
-                this.releaseDictation();
+                this.releaseDictation(dictationId);
                 reject(new Error('Dictation connection lost'));
             }
         });
@@ -256,21 +267,21 @@ export class DictationClient {
                     if (pending.timeout) {
                         clearTimeout(pending.timeout);
                     }
-                    this.releaseDictation();
+                    this.releaseDictation(dictationId);
                     resolve(result);
                 },
                 reject: (error) => {
                     if (pending.timeout) {
                         clearTimeout(pending.timeout);
                     }
-                    this.releaseDictation();
+                    this.releaseDictation(dictationId);
                     reject(error);
                 },
                 timeout: null,
             };
             pending.timeout = setTimeout(() => {
                 this.pendingFinishes.delete(dictationId);
-                this.releaseDictation();
+                this.releaseDictation(dictationId);
                 reject(new Error('Timed out waiting for transcription'));
             }, DEFAULT_FINISH_TIMEOUT_MS);
 
@@ -295,7 +306,7 @@ export class DictationClient {
             this.pendingFinishes.delete(dictationId);
             finish.reject(new Error('Dictation cancelled'));
         }
-        this.releaseDictation();
+        this.releaseDictation(dictationId);
         this.scheduleIdleCloseIfReady();
     }
 
@@ -334,6 +345,7 @@ export class DictationClient {
                 return;
             }
             case 'final': {
+                this.releaseDictation(dictationId);
                 const pendingFinish = this.pendingFinishes.get(dictationId);
                 if (pendingFinish) {
                     this.pendingFinishes.delete(dictationId);
@@ -343,6 +355,9 @@ export class DictationClient {
                 return;
             }
             case 'error': {
+                // Release before callbacks: recovery can synchronously cancel
+                // this id or start another recording on the shared socket.
+                this.releaseDictation(dictationId);
                 const error = createStreamError(
                     message.error || 'Dictation failed',
                     message.retryable !== false,
@@ -357,6 +372,11 @@ export class DictationClient {
                 if (pendingFinish) {
                     this.pendingFinishes.delete(dictationId);
                     pendingFinish.reject(error);
+                }
+                // A failed start is owned by its awaiting caller. Local model
+                // downloads deliberately keep capturing while startup retries.
+                if (!pendingStart) {
+                    for (const listener of this.errorListeners) listener(dictationId, error);
                 }
                 this.scheduleIdleCloseIfReady();
                 return;
@@ -392,21 +412,21 @@ export class DictationClient {
             this.pendingFinishes.delete(dictationId);
             pending.reject(error);
         }
-        this.activeDictations = 0;
+        this.activeDictations.clear();
     }
 
-    private releaseDictation(): void {
-        this.activeDictations = Math.max(0, this.activeDictations - 1);
+    private releaseDictation(dictationId: string): void {
+        this.activeDictations.delete(dictationId);
         this.scheduleIdleCloseIfReady();
     }
 
     private scheduleIdleCloseIfReady(): void {
-        if (this.activeDictations > 0 || this.pendingFinishes.size > 0 || this.pendingStarts.size > 0) {
+        if (this.activeDictations.size > 0 || this.pendingFinishes.size > 0 || this.pendingStarts.size > 0) {
             return;
         }
         this.clearIdleCloseTimer();
         this.idleCloseTimer = setTimeout(() => {
-            if (this.activeDictations === 0 && this.pendingFinishes.size === 0 && this.pendingStarts.size === 0) {
+            if (this.activeDictations.size === 0 && this.pendingFinishes.size === 0 && this.pendingStarts.size === 0) {
                 const socket = this.socket;
                 this.socket = null;
                 if (socket) {
@@ -418,7 +438,7 @@ export class DictationClient {
                     this.notifyConnection(false);
                 }
             }
-        }, IDLE_CLOSE_DELAY_MS);
+        }, this.idleCloseDelayMs);
     }
 
     /**

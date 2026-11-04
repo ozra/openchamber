@@ -163,6 +163,8 @@ export class DictationStreamManager {
    *   Resolves a connected streaming transcription session for one dictation.
    *   The streaming transcription session contract:
    *   { requiredSampleRate, appendPcm16(buf), commit(), clear(), close(), on(event, handler) }
+   *   Continuous sessions declare transport: 'continuous', replace one cumulative
+   *   transcript, bypass segmentation/clear, and use commit() to end the stream.
    * @param {number} [params.finalTimeoutMs]
    * @param {number} [params.segmentMinSeconds] audio before a pause may split a segment
    * @param {number} [params.segmentMaxSeconds] hard segment cap for pauseless speech
@@ -174,9 +176,11 @@ export class DictationStreamManager {
     this.segmentMinSeconds = segmentMinSeconds ?? DEFAULT_SEGMENT_MIN_SECONDS;
     this.segmentMaxSeconds = segmentMaxSeconds ?? DEFAULT_SEGMENT_MAX_SECONDS;
     this.streams = new Map();
+    this.pendingStarts = new Map();
   }
 
   cleanupAll() {
+    this.pendingStarts.clear();
     for (const dictationId of Array.from(this.streams.keys())) {
       this.cleanupStream(dictationId);
     }
@@ -189,6 +193,8 @@ export class DictationStreamManager {
    */
   async handleStart(dictationId, format, startOptions = {}) {
     this.cleanupStream(dictationId);
+    const startToken = {};
+    this.pendingStarts.set(dictationId, startToken);
 
     const inputRate = parsePcmRateFromFormat(format, 16000) ?? 16000;
     if (!Number.isFinite(inputRate) || inputRate <= 0) {
@@ -200,10 +206,14 @@ export class DictationStreamManager {
     try {
       resolved = await this.createSttSession(startOptions);
     } catch (error) {
+      if (this.pendingStarts.get(dictationId) !== startToken) return;
+      this.pendingStarts.delete(dictationId);
       this.failStream(dictationId, error?.message || String(error), true);
       return;
     }
     if (!resolved || resolved.error) {
+      if (this.pendingStarts.get(dictationId) !== startToken) return;
+      this.pendingStarts.delete(dictationId);
       this.failStream(
         dictationId,
         resolved?.error || 'Dictation STT not configured',
@@ -214,6 +224,11 @@ export class DictationStreamManager {
     }
 
     const stt = resolved.session;
+    if (this.pendingStarts.get(dictationId) !== startToken) {
+      stt.close();
+      return;
+    }
+    this.pendingStarts.delete(dictationId);
 
     stt.on('committed', ({ segmentId }) => {
       const state = this.streams.get(dictationId);
@@ -255,7 +270,8 @@ export class DictationStreamManager {
 
     stt.on('error', (err) => {
       const message = err?.message || String(err);
-      this.failAndCleanupStream(dictationId, message, true);
+      this.failStream(dictationId, message, err?.retryable !== false, err?.reasonCode);
+      this.cleanupStream(dictationId);
     });
 
     this.streams.set(dictationId, {
@@ -422,6 +438,7 @@ export class DictationStreamManager {
   }
 
   cleanupStream(dictationId) {
+    this.pendingStarts.delete(dictationId);
     const state = this.streams.get(dictationId);
     if (!state) {
       return;
@@ -473,6 +490,11 @@ export class DictationStreamManager {
    * the chunk when it holds a good place to cut.
    */
   forwardAudio(state, pcm16) {
+    if (state.stt.transport === 'continuous') {
+      state.stt.appendPcm16(pcm16);
+      state.bytesSinceCommit += pcm16.length;
+      return;
+    }
     const cutAt = findSegmentCut(state, pcm16);
     if (cutAt === null) {
       this.appendToSegment(state, pcm16);
@@ -531,6 +553,16 @@ export class DictationStreamManager {
       return;
     }
     if (state.finishSealed) {
+      return;
+    }
+
+    if (state.stt.transport === 'continuous') {
+      state.finishSealed = true;
+      try {
+        this.commitSegment(state);
+      } catch (error) {
+        this.failAndCleanupStream(dictationId, error?.message || String(error), true);
+      }
       return;
     }
 

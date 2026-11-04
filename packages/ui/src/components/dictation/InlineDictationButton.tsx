@@ -11,7 +11,6 @@
 
 import React from 'react';
 
-import { toast } from '@/components/ui';
 import { Icon } from '@/components/icon/Icon';
 import { DictationWaveform } from '@/components/dictation/DictationWaveform';
 import { useDictation } from '@/hooks/useDictation';
@@ -58,26 +57,34 @@ export const InlineDictationButton: React.FC<InlineDictationButtonProps> = ({
     confirmDictation,
     cancelDictation,
     discardFailedDictation,
+    retryFailedDictation,
+    acceptPartialTranscript,
   } = useDictation({
     onTranscript: (text) => {
       if (text.trim()) onTranscriptRef.current(text.trim());
     },
   });
 
-  // No room here for the composer's salvage view: keep whatever was
-  // transcribed before the failure, say it failed, and go back to idle.
-  React.useEffect(() => {
-    if (status !== 'failed') return;
-    const salvage = partialTranscript.trim();
-    if (salvage) onTranscriptRef.current(salvage);
-    toast.error(t('chat.dictation.failed'), error ? { description: error } : undefined);
-    discardFailedDictation();
-  }, [discardFailedDictation, error, partialTranscript, status, t]);
-
   const recordingBlink = useWaitingBlink(status === 'recording');
 
   if (!supported || !dictationEnabled) {
     return null;
+  }
+
+  if (status === 'starting' || status === 'failed') {
+    return <>
+      <span role="status" className="truncate typography-meta text-muted-foreground" title={error || undefined}>
+        {status === 'starting' ? t('chat.dictation.starting') : error || t('chat.dictation.failed')}
+      </span>
+      <button type="button" className={buttonClassName} onClick={() => {
+        if (status === 'starting') void cancelDictation();
+        else discardFailedDictation();
+      }} aria-label={t('chat.dictation.cancel')}><Icon name="close" className={iconClassName} /></button>
+      {status === 'failed' ? <>
+        <button type="button" className={buttonClassName} onClick={() => void retryFailedDictation()} aria-label={t('chat.dictation.retry')}><Icon name="refresh" className={iconClassName} /></button>
+        {partialTranscript.trim() ? <button type="button" className={buttonClassName} onClick={acceptPartialTranscript} aria-label={t('chat.dictation.insert')} title={partialTranscript}><Icon name="check" className={iconClassName} /></button> : null}
+      </> : null}
+    </>;
   }
 
   if (status === 'uploading') {

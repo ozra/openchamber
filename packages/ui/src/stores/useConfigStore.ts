@@ -58,7 +58,7 @@ interface OpenChamberDefaults {
     zenModel?: string;
     messageStreamTransport?: 'auto' | 'ws' | 'sse';
     dictationEnabled?: boolean;
-    sttProvider?: 'local' | 'openai-compatible';
+    sttProvider?: 'local' | 'openai-compatible' | 'native-streaming';
     sttServerUrl?: string;
     sttModel?: string;
     sttLocalModel?: string;
@@ -1515,7 +1515,7 @@ interface ConfigStore {
     openaiCompatibleTtsModel: string;
     // STT (dictation) settings
     dictationEnabled: boolean;
-    sttProvider: 'local' | 'openai-compatible';
+    sttProvider: 'local' | 'openai-compatible' | 'native-streaming';
     sttServerUrl: string;
     sttModel: string;
     sttLocalModel: string;
@@ -1548,7 +1548,7 @@ interface ConfigStore {
     setOpenaiCompatibleVoice: (voice: string) => void;
     setOpenaiCompatibleTtsModel: (model: string) => void;
     setDictationEnabled: (enabled: boolean) => void;
-    setSttProvider: (provider: 'local' | 'openai-compatible') => void;
+    setSttProvider: (provider: 'local' | 'openai-compatible' | 'native-streaming') => void;
     setSttServerUrl: (url: string) => void;
     setSttModel: (model: string) => void;
     setSttLocalModel: (model: string) => void;
@@ -1914,7 +1914,7 @@ export const useConfigStore = create<ConfigStore>()(
                 sttProvider: (() => {
                     if (typeof window !== 'undefined') {
                         const saved = localStorage.getItem('sttProvider');
-                        if (saved === 'local' || saved === 'openai-compatible') return saved;
+                        if (saved === 'local' || saved === 'openai-compatible' || saved === 'native-streaming') return saved;
                         // Migrate legacy providers: 'server' used an OpenAI-compatible
                         // endpoint; 'browser' and 'wasm' map to the local default.
                         if (saved === 'server') return 'openai-compatible' as const;
@@ -3982,7 +3982,7 @@ export const useConfigStore = create<ConfigStore>()(
                     updateDesktopSettings({ dictationEnabled: enabled }).catch(() => {});
                 },
 
-                setSttProvider: (provider: 'local' | 'openai-compatible') => {
+                setSttProvider: (provider: 'local' | 'openai-compatible' | 'native-streaming') => {
                     set({ sttProvider: provider });
                     if (typeof window !== 'undefined') {
                         localStorage.setItem('sttProvider', provider);

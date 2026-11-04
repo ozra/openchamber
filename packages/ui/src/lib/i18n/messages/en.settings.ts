@@ -2162,6 +2162,8 @@ export const settingsDict = {
   'settings.voice.page.field.selectLanguagePlaceholder': 'Select language',
   'settings.voice.page.field.sttBrowserSupportError': 'MediaRecorder or AudioContext is not available in this browser. Server STT may not work.',
   'settings.voice.page.field.sttServerUrlHint': 'Base URL of the Whisper-compatible server',
+  'settings.voice.page.provider.nativeStreaming': 'Native streaming',
+  'settings.voice.page.tooltip.sttNativeStreaming': 'Requires the PCM WebSocket protocol at <base URL>/stt/stream. Set model to auto for automatic English/Swedish routing. Uses the optional STT key below. Provisional text may change. Retry replays the recording at real-time speed.',
   'settings.voice.page.field.sttLanguageHint': 'BCP-47 code (for example en, fr). Leave blank for auto-detect.',
   'settings.voice.page.field.silenceThreshold': 'Silence threshold',
   'settings.voice.page.field.silenceHold': 'Silence hold',

@@ -32,6 +32,7 @@ export class OpenAICompatibleTranscriptionSession extends EventEmitter {
     this.segmentId = randomUUID();
     this.previousSegmentId = null;
     this.pcm16 = Buffer.alloc(0);
+    this.transcriptionQueue = Promise.resolve();
   }
 
   async connect() {
@@ -72,7 +73,10 @@ export class OpenAICompatibleTranscriptionSession extends EventEmitter {
     this.pcm16 = Buffer.alloc(0);
     this.emit('committed', { segmentId: committedId, previousSegmentId });
 
-    void (async () => {
+    // Replay can commit several segments in one turn. A single-flight STT
+    // endpoint rejects overlapping requests with 429, so serialize commits.
+    this.transcriptionQueue = this.transcriptionQueue.then(async () => {
+      if (!this.connected) return;
       try {
         const wav = pcm16ToWav(committedPcm16, OPENAI_COMPATIBLE_SAMPLE_RATE);
         const text = await transcribeAudio({
@@ -83,15 +87,19 @@ export class OpenAICompatibleTranscriptionSession extends EventEmitter {
           apiKey: this.config.apiKey,
           language: this.config.language,
         });
+        if (!this.connected) return;
         this.emit('transcript', {
           segmentId: committedId,
           transcript: (text ?? '').trim(),
           isFinal: true,
         });
       } catch (err) {
-        this.emit('error', err instanceof Error ? err : new Error(String(err)));
+        if (this.connected) {
+          this.connected = false;
+          this.emit('error', err instanceof Error ? err : new Error(String(err)));
+        }
       }
-    })();
+    });
   }
 
   clear() {

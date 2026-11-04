@@ -2609,6 +2609,7 @@ export const dict = {
   'chat.dictation.downloadingModel': 'Downloading speech model...',
   'chat.dictation.downloadingModelProgress': 'Downloading speech model... {percent}%',
   'chat.dictation.listening': 'Listening...',
+  'chat.dictation.starting': 'Starting microphone...',
   'chat.dictation.processing': 'Transcribing...',
   'chat.dictation.failed': 'Transcription failed',
   'chat.dictation.cancel': 'Discard dictation',

@@ -2,14 +2,15 @@
 
 Server-authoritative speech-to-text for the chat composer, plus local
 text-to-speech. The client streams 16 kHz mono PCM16 chunks (base64) over a
-WebSocket while the user speaks; the server buffers them and transcribes each
-segment exactly once, when the segment is committed.
+WebSocket while the user speaks. Local and OpenAI HTTP providers buffer and
+transcribe each committed segment. The explicit native streaming provider sends
+continuous PCM and relays cumulative provisional revisions.
 
-Transcription is deliberately not incremental. Parakeet is an offline model
+Parakeet is an offline model
 trained on whole utterances, so re-decoding the growing buffer to animate a
 live transcript costs O(n^2) work for a result the final decode replaces. The
-composer shows no text while recording and inserts the full transcript on
-stop.
+composer previews completed segments while recording and finalizing. It inserts
+the full transcript only on acceptance, preserving the underlying draft.
 
 Local TTS (Kokoro and Piper/VITS via sherpa-onnx OfflineTts) runs in the same
 worker process and is exposed as `POST /api/dictation/tts/speak` (JSON
@@ -54,6 +55,13 @@ response carries `X-Speech-Model` and `X-Speech-Language`.
     runs the same URL check as every transcription
     (`normalizeCustomOpenAIBaseURL`), so a refused host — any remote one in
     enterprise mode — fails before the user dictates.
+  - `native-streaming`: `native-streaming-session.js` connects to the configured
+    HTTP base URL plus `/stt/stream`, converting HTTP(S) to WS(S). The backend
+    must implement start/ready, binary PCM, cumulative transcript revisions and
+    end/done. Provider selection is explicit; model names and hosts never select
+    a transport. The same custom URL guard applies before dialing, redirects are
+    refused, and only the optional STT key is sent in the Authorization header.
+    The server's OpenAI environment credential is never used.
 - `local/` — worker process + client (IPC, idle shutdown TTL), sherpa
   recognizer engine and segment session (one decode per committed segment),
   model catalog and downloader. The native `sherpa-onnx-node` addon is only
@@ -72,8 +80,30 @@ Server → client: `ready`, `ack {ackSeq}`, `partial {text}`,
 `error {error, retryable, reasonCode?}`, `pong`.
 
 `options` in `start` carries the client-selected provider config:
-`{ provider: 'local' | 'openai-compatible', language?, localModel?,
+`{ provider: 'local' | 'openai-compatible' | 'native-streaming', language?, localModel?,
 openaiCompatible?: { baseUrl, model, apiKey } }`.
+
+Native streaming reuses the configured base URL, model, language and STT key.
+`model: 'auto', language: 'auto'` requests backend English/Swedish routing.
+Unsupported-language and busy errors remain visible; no English fallback runs.
+The browser still uses `/api/dictation/ws` through runtime transport, including
+relay URL-token authentication and the existing server origin gate. No new
+browser socket path or LAN connection is introduced. VS Code remains unsupported.
+
+## Continuous streaming
+
+Sessions declaring `transport: 'continuous'` bypass pause splitting, silence
+suppression and segment commits during capture. Cumulative text replaces one
+logical segment. Increasing revisions replace provisional text; stale or repeated
+revisions are ignored. A backend `transcript.final` marks a rolling window and
+still remains provisional here. Only `done` after end supplies final text.
+
+Frames contain at most 1 second of 16 kHz mono PCM16. The native adapter paces
+queued frames by their audio duration, bounds the queued/socket backlog to 24
+seconds and total audio to 180 seconds, and drains before sending end. The client
+also paces retained replay, keeping normal 30–120 second recovery below that
+backlog. Failure closes the upstream session and leaves client-owned audio/text
+available for explicit retry or salvage. There is no native retry loop.
 
 ## Segmentation
 
@@ -105,12 +135,36 @@ the user is still speaking, so only the tail is left to transcribe on stop.
 ## Invariants
 
 - Never load `sherpa-onnx-node` in the main server process.
-- Transcription happens on commit only; sessions never emit non-final
-  transcripts. The `partial` messages a client receives are the concatenation
-  of already-committed segments, and exist so a dictation that fails partway
-  can be salvaged instead of losing minutes of speech.
+- Local and HTTP transcription happen on commit only. Their partial messages
+  concatenate completed segments. Native partial messages replace the cumulative
+  provisional transcript and remain separate from the draft until accepted.
+- OpenAI-compatible sessions serialize segment transcription requests.
+  Closing a session suppresses queued work and
+  late responses; an already-started HTTP request can still finish.
 - The stream manager acks only the highest contiguous seq; the client is
   expected to retain unacked segments for retry/replay.
-- Silence-only segments (peak < 300) are cleared, never committed, so
+- Local/HTTP silence-only segments (peak < 300) are cleared, never committed, so
   Whisper-style providers do not hallucinate on silence.
 - Model files live under `~/.config/openchamber/speech-models`.
+
+## Decisions
+
+### Why native streaming has an explicit continuous contract
+
+Offline segmentation delays text by 15–25 seconds and breaks the native
+backend's rolling decode and language-detection context. Native sessions retain
+one continuous logical transcript and let the backend own its rolling windows.
+
+### Why native replay is paced at both ends
+
+Retained 120-second audio sent in a burst exceeds the backend's 24-second
+backlog. Client pacing bounds replay traffic; server pacing also handles frames
+that a relay delivers together. Retry starts a new session and takes roughly the
+recording duration. Overflow and disconnect fail visibly with retained recovery.
+
+### Why compatible segment requests run serially
+
+Replay can commit several segments immediately. Single-flight STT endpoints
+reject concurrent requests with 429, and SDK retries can still overlap when
+each segment starts its own request. The session queues commits in order using
+the existing SDK policy, with no additional retry loop.

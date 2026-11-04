@@ -6,9 +6,8 @@
  * reuses the footer icon-button styling — so toggling dictation causes no
  * vertical shift.
  *
- * No text appears while recording. The server transcribes the audio once the
- * user stops, so the overlay shows the recording state and then Transcribing.
- * The only transcript rendered here is the salvage text of a failed dictation.
+ * Completed segments appear in the overlay while recording and transcribing.
+ * The underlying draft changes only when the user accepts the transcript.
  */
 
 import React from 'react';
@@ -46,7 +45,7 @@ interface ComposerDictationProps {
     onSendStart?: () => void;
     /** Reports whether dictation is active (recording/transcribing/failed overlay shown). */
     onActiveChange?: (active: boolean) => void;
-    /** Reports the height (px) failed-dictation salvage text needs, so the host
+    /** Reports the height (px) live or failed-dictation text needs, so the host
         can grow the composer like typed text would; null when none is shown. */
     onContentHeightChange?: (height: number | null) => void;
     /** Render the mic trigger button (default). Pass false when the host renders
@@ -224,7 +223,7 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
     // While recording: Enter confirms (insert), Escape cancels. Capture-phase
     // so the composer's own Enter-to-send never fires underneath the overlay.
     React.useEffect(() => {
-        if (status !== 'recording') {
+        if (status !== 'recording' && status !== 'starting') {
             return;
         }
         const onKeyDown = (event: KeyboardEvent) => {
@@ -234,6 +233,7 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
             if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
                 event.preventDefault();
                 event.stopPropagation();
+                if (status === 'starting') return;
                 pendingActionRef.current = 'insert';
                 void confirmDictation();
                 return;
@@ -257,9 +257,9 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
     const transcriptContentRef = React.useRef<HTMLDivElement | null>(null);
     const [footerHeight, setFooterHeight] = React.useState<number | null>(null);
     const isActiveStatus = status !== 'idle';
-    const hasSalvageText = status === 'failed' && Boolean(partialTranscript.trim());
+    const hasTranscript = isActiveStatus && Boolean(partialTranscript.trim());
 
-    // Grow the composer with failed-dictation salvage text, the way typing grows
+    // Grow the composer with completed dictation text, the way typing grows
     // the textarea. The overlay is absolutely positioned over the composer, so
     // it can't push the composer's height itself. Measure how much room the text
     // wants and report it to the host, which applies the editor's line and
@@ -272,10 +272,12 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
     // that reported salvage height may clear it, or an idle sibling mounting
     // beside a failed dictation would zero the active overlay's height.
     const hasReportedHeightRef = React.useRef(false);
+    const followTranscriptEndRef = React.useRef(true);
     React.useLayoutEffect(() => {
-        if (!hasSalvageText) {
+        if (!hasTranscript) {
             if (hasReportedHeightRef.current) {
                 hasReportedHeightRef.current = false;
+                followTranscriptEndRef.current = true;
                 onContentHeightChangeRef.current?.(null);
             }
             return;
@@ -288,10 +290,8 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
         // height — feeding that back would creep a few px on every transcript
         // update instead of stepping per wrapped line.
         const firstReport = !hasReportedHeightRef.current;
-        let followEnd = firstReport
-            || area.scrollHeight - area.scrollTop - area.clientHeight <= 24;
         const trackScroll = () => {
-            followEnd = area.scrollHeight - area.scrollTop - area.clientHeight <= 24;
+            followTranscriptEndRef.current = area.scrollHeight - area.scrollTop - area.clientHeight <= 24;
         };
         area.addEventListener('scroll', trackScroll, { passive: true });
         const reportHeight = () => {
@@ -302,7 +302,7 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
             // shrinks, unless the reader has scrolled away from the end.
             hasReportedHeightRef.current = true;
             onContentHeightChangeRef.current?.(content.offsetHeight + padding);
-            if (followEnd) {
+            if (followTranscriptEndRef.current) {
                 area.scrollTop = area.scrollHeight;
             }
         };
@@ -312,7 +312,7 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
         // unbounded area where there was no overflow yet.
         const initialFollowFrame = firstReport ? window.requestAnimationFrame(() => {
             area.scrollTop = area.scrollHeight;
-            followEnd = true;
+            followTranscriptEndRef.current = true;
         }) : null;
         const cleanupScroll = () => {
             area.removeEventListener('scroll', trackScroll);
@@ -327,7 +327,7 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
             observer.disconnect();
             cleanupScroll();
         };
-    }, [hasSalvageText, partialTranscript]);
+    }, [hasTranscript, partialTranscript]);
     React.useEffect(() => () => {
         if (hasReportedHeightRef.current) {
             hasReportedHeightRef.current = false;
@@ -369,6 +369,7 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
     };
 
     const placeholderText = (() => {
+        if (status === 'starting') return t('chat.dictation.starting');
         if (status === 'failed') {
             return '';
         }
@@ -461,7 +462,7 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
                         {/* Measured for the composer-growth report — keep all
                             transcript/placeholder/error content inside. */}
                         <div ref={transcriptContentRef}>
-                            {status === 'failed' && partialTranscript ? (
+                            {partialTranscript ? (
                                 <p className="typography-markdown md:typography-ui-label whitespace-pre-wrap" style={{ color: currentTheme.colors.surface.foreground }}>
                                     {partialTranscript}
                                 </p>
@@ -540,7 +541,7 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
                                         <Icon name="send-plane-2" className={sendIconSizeClass} />
                                     </button>
                                 </>
-                            ) : status === 'uploading' ? (
+                            ) : status === 'uploading' || status === 'starting' ? (
                                 <button
                                     type="button"
                                     {...keepKeyboardFocusProps}

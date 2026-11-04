@@ -69,6 +69,13 @@ const createTestHelpersWithRealSanitizers = () => {
 };
 
 describe('settings helpers', () => {
+  it('preserves native streaming provider settings and legacy provider migration', () => {
+    const helpers = createTestHelpers();
+    const document = { sttProvider: 'native-streaming', sttServerUrl: 'http://localhost:8080/stt/v1', sttModel: 'auto', sttLanguage: 'auto' };
+    expect(helpers.sanitizeSettingsUpdate(document)).toEqual(document);
+    expect(helpers.sanitizeSettingsUpdate({ sttProvider: 'server' })).toEqual({ sttProvider: 'openai-compatible' });
+    expect(helpers.sanitizeSettingsUpdate({ sttProvider: 'unknown' })).toEqual({});
+  });
   it('sanitizes the optional GitLab OAuth client ID', () => {
     const helpers = createTestHelpers();
     expect(helpers.sanitizeSettingsUpdate({ gitlabClientId: ' client-id ' })).toEqual({ gitlabClientId: 'client-id' });

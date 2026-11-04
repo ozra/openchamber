@@ -192,6 +192,14 @@ describe('settings registry', () => {
     expect(parseSettingsDocument([])).toBeNull();
   });
 
+  test('round-trips the explicit native streaming provider without changing other providers', () => {
+    for (const provider of ['native-streaming', 'local', 'openai-compatible']) {
+      const document = { sttProvider: provider, sttServerUrl: 'http://localhost:8080/stt/v1', sttModel: 'auto', sttLanguage: 'auto' };
+      expect(parseSettingsDocument(JSON.parse(JSON.stringify(document)))).toEqual(document);
+    }
+    expect(parseSettingsDocument({ sttProvider: 'guessed-from-model' })).toEqual({});
+  });
+
   test('reads the removed Sorted chat mode as collapsed activity until the user picks a mode', () => {
     expect(parseSettingsDocument({ chatRenderMode: 'sorted', activityRenderMode: 'summary' }))
       .toEqual({ chatRenderMode: 'sorted', activityRenderMode: 'collapsed' });

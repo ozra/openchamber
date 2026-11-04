@@ -86,4 +86,25 @@ declare module "bun" {
       }): void;
     }): void;
   }): void;
+
+  // The subset of Bun.serve the dictation client test uses for a loopback WebSocket peer.
+  export interface ServerWebSocket<T = undefined> {
+    readonly data: T;
+    send(data: string): number;
+    close(code?: number, reason?: string): void;
+  }
+  export interface Server {
+    readonly port: number;
+    upgrade(request: Request): boolean;
+    stop(closeActiveConnections?: boolean): Promise<void>;
+  }
+  export function serve<T = undefined>(options: {
+    hostname?: string;
+    port?: number;
+    fetch(request: Request, server: Server): Response | undefined | Promise<Response | undefined>;
+    websocket: {
+      open?(socket: ServerWebSocket<T>): void;
+      message(socket: ServerWebSocket<T>, message: string | Uint8Array): void;
+    };
+  }): Server;
 }

@@ -411,7 +411,7 @@ export const parseActivityRenderMode: SettingsParser<'collapsed' | 'summary'> = 
 
 /** Legacy provider names: 'server' was the OpenAI-compatible endpoint; 'browser'/'wasm' the local one. */
 export const parseSttProvider = fromSchema(
-  trimmed.pipe(z.enum(['local', 'openai-compatible', 'server', 'browser', 'wasm'])).transform((provider): 'local' | 'openai-compatible' => {
+  trimmed.pipe(z.enum(['local', 'openai-compatible', 'native-streaming', 'server', 'browser', 'wasm'])).transform((provider): 'local' | 'openai-compatible' | 'native-streaming' => {
     if (provider === 'server') return 'openai-compatible';
     if (provider === 'browser' || provider === 'wasm') return 'local';
     return provider;

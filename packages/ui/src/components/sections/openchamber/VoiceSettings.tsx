@@ -1324,6 +1324,7 @@ export const VoiceSettings: React.FC = () => {
                                 <ul className="space-y-1">
                                     <li><strong>{t('settings.voice.page.provider.local')}</strong> {t('settings.voice.page.tooltip.sttLocal')}</li>
                                     <li><strong>{t('settings.voice.page.provider.server')}</strong> {t('settings.voice.page.tooltip.sttServer')}</li>
+                                    <li><strong>{t('settings.voice.page.provider.nativeStreaming')}</strong> {t('settings.voice.page.tooltip.sttNativeStreaming')}</li>
                                 </ul>
                             )}
                         >
@@ -1334,6 +1335,7 @@ export const VoiceSettings: React.FC = () => {
                                 options={[
                                     { value: 'local', label: t('settings.voice.page.provider.local') },
                                     { value: 'openai-compatible', label: t('settings.voice.page.provider.server') },
+                                    { value: 'native-streaming', label: t('settings.voice.page.provider.nativeStreaming') },
                                 ]}
                             />
                         </SettingsFieldRow>
@@ -1344,7 +1346,7 @@ export const VoiceSettings: React.FC = () => {
                             </SettingsStackedField>
                         )}
 
-                        {sttProvider === 'openai-compatible' && (
+                        {(sttProvider === 'openai-compatible' || sttProvider === 'native-streaming') && (
                             <div className="space-y-3">
                                 <SettingsStackedField
                                     label={(
@@ -1352,7 +1354,7 @@ export const VoiceSettings: React.FC = () => {
                                             {t('settings.voice.page.field.serverUrl')}
                                         </span>
                                     )}
-                                    info={t('settings.voice.page.field.sttServerUrlHint')}
+                                    info={sttProvider === 'native-streaming' ? t('settings.voice.page.tooltip.sttNativeStreaming') : t('settings.voice.page.field.sttServerUrlHint')}
                                 >
                                     <div className="relative w-full">
                                         <input
@@ -1384,7 +1386,7 @@ export const VoiceSettings: React.FC = () => {
                                         type="text"
                                         value={sttModel}
                                         onChange={(e) => setSttModel(e.target.value)}
-                                        placeholder="deepdml/faster-whisper-large-v3-turbo-ct2"
+                                        placeholder={sttProvider === 'native-streaming' ? 'auto' : 'deepdml/faster-whisper-large-v3-turbo-ct2'}
                                         className={VOICE_TEXT_INPUT_CLASS}
                                     />
                                 </SettingsStackedField>

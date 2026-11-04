@@ -15,6 +15,7 @@ import { rm } from 'fs/promises';
 
 import { DictationWorkerClient, WorkerBackedTranscriptionSession } from './local/worker-client.js';
 import { OpenAICompatibleTranscriptionSession } from './openai-compatible-session.js';
+import { NativeStreamingTranscriptionSession } from './native-streaming-session.js';
 import {
   DEFAULT_LOCAL_STT_MODEL,
   DEFAULT_LOCAL_TTS_MODEL,
@@ -88,11 +89,15 @@ export function createDictationService({ modelsDir }) {
    *           openaiCompatible?: { baseUrl?: string, model?: string, apiKey?: string } }} options
    */
   const createSttSession = async (options = {}) => {
-    const provider = options.provider === 'openai-compatible' ? 'openai-compatible' : 'local';
+    const provider = options.provider ?? 'local';
+    if (!['local', 'openai-compatible', 'native-streaming'].includes(provider)) {
+      return { error: 'Unsupported dictation provider', retryable: false, reasonCode: 'stt_not_configured' };
+    }
 
-    if (provider === 'openai-compatible') {
+    if (provider === 'openai-compatible' || provider === 'native-streaming') {
       const config = options.openaiCompatible || {};
-      const session = new OpenAICompatibleTranscriptionSession({
+      const Session = provider === 'native-streaming' ? NativeStreamingTranscriptionSession : OpenAICompatibleTranscriptionSession;
+      const session = new Session({
         baseURL: config.baseUrl,
         model: config.model,
         // The key stored in Settings; one sent with the request comes from a
@@ -105,8 +110,8 @@ export function createDictationService({ modelsDir }) {
       } catch (error) {
         return {
           error: error?.message || String(error),
-          retryable: false,
-          reasonCode: 'stt_not_configured',
+          retryable: error?.retryable === true,
+          reasonCode: error?.reasonCode || 'stt_not_configured',
         };
       }
       return { session };
@@ -165,7 +170,8 @@ export function createDictationService({ modelsDir }) {
    * @param {{ provider?: string, localModel?: string }} [options]
    */
   const getStatus = async (options = {}) => {
-    const provider = options.provider === 'openai-compatible' ? 'openai-compatible' : 'local';
+    const provider = options.provider === 'native-streaming' ? 'native-streaming'
+      : options.provider === 'openai-compatible' ? 'openai-compatible' : 'local';
     const modelId = resolveLocalModelId(options.localModel);
 
     const describeModel = async (id, catalog) => ({
@@ -184,7 +190,7 @@ export function createDictationService({ modelsDir }) {
       LOCAL_TTS_MODEL_IDS.map((id) => describeModel(id, LOCAL_TTS_MODEL_CATALOG)),
     );
 
-    if (provider === 'openai-compatible') {
+    if (provider === 'openai-compatible' || provider === 'native-streaming') {
       return { provider, available: true, models, ttsModels };
     }
 
