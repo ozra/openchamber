@@ -3,10 +3,6 @@ import type { Theme } from '../../types/theme';
 import { mixColor, onColor, readableText, withOpacity } from './color';
 import { resolveSyntaxTokens } from './syntax';
 
-// Theme values are written into a <style> element. A colour has to be a
-// colour, and a free-form value (fonts, transitions) must not close its
-// declaration or load anything, so an imported theme cannot add rules of its
-// own or make the app fetch from another server.
 const COLOR_PATTERN = /^(?:#[\da-f]{3,8}|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\([\w#.,%\s/+()-]*\))$/i;
 const LOADS_RESOURCE = /\b(?:url|image|image-set|cross-fade|element)\s*\(|@import/i;
 const text = z.string().trim().min(1);
@@ -34,23 +30,14 @@ const definition = z.object({
     pr: z.object({ open: color.optional(), draft: color.optional(), blocked: color.optional(), merged: color.optional(), closed: color.optional() }).optional(),
     chat: optionalColors(['background', 'userMessageBackground', 'divider']).optional(),
     markdown: optionalColors(['link', 'linkHover', 'inlineCode', 'inlineCodeBackground', 'blockquote', 'blockquoteBorder', 'listMarker', 'bold', 'italic', 'strikethrough', 'hr']).optional(),
-    // PRD-011 (fork): `labels` carries per-tool prefix label colours. Upstream
-    // has no such field, so it is accepted here as a free-form colour map.
     tools: z.object({ border: color.optional(), icon: color.optional(), title: color.optional(), description: color.optional(), edit: optionalColors(['addedBackground', 'removedBackground', 'modifiedBackground', 'lineNumber']).optional(), labels: z.record(z.string(), color).optional() }).optional(),
-    // OCH-001 (fork): the timeline rail's system-record color; the variant
-    // default applies without it (cssGenerator).
     timelineRail: z.object({ system: color.optional() }).optional(),
   }),
-  // OCH-001 (fork): `timelineRail.restOpacity` sets the timeline rail's span
-  // opacity at rest and `timelineRail.minLightness` the OKLCH lightness its
-  // colored spans are lifted to; without them the variant defaults apply
-  // (cssGenerator).
   config: z.object({ fonts: z.object({ sans: cssValue.optional(), mono: cssValue.optional(), heading: cssValue.optional() }).optional(), transitions: z.object({ fast: cssValue.optional(), normal: cssValue.optional(), slow: cssValue.optional() }).optional(), timelineRail: z.object({ restOpacity: z.number().min(0).max(1).optional(), minLightness: z.number().min(0).max(1).optional() }).optional() }).optional(),
 });
 
 export type ThemeDefinition = z.input<typeof definition>;
 
-/** One boundary for built-ins, custom files and development reloads. */
 function resolveTheme(source: z.output<typeof definition>): Theme {
   const { metadata, colors: c, config } = source;
   const neutral = metadata.variant === 'dark' ? '#ffffff' : '#000000';
@@ -107,7 +94,6 @@ export const themeSchema = definition.transform(resolveTheme);
 export const requireTheme = themeSchema.parse;
 export const themeListSchema = z.array(themeSchema.nullable().catch(null)).transform((themes) => themes.filter((theme): theme is Theme => theme !== null));
 
-/** Remove only semantic defaults, never equal colors belonging to unrelated roles. */
 export function compactTheme(value: ThemeDefinition): ThemeDefinition {
   const source = definition.parse(value);
   const c = source.colors;
@@ -133,7 +119,6 @@ export function compactTheme(value: ThemeDefinition): ThemeDefinition {
   c.status = prune(c.status, { ...defaults.colors.status }, ['error', 'warning', 'success', 'info']);
   c.syntax.base = prune(c.syntax.base, { background: c.surface.background, foreground: c.surface.foreground }, ['comment', 'keyword', 'string', 'number', 'function', 'variable', 'type', 'operator']);
   if (c.syntax.tokens) {
-    // Resolve without each override, so dependent roles remain correct after pruning.
     for (const key of Object.keys(c.syntax.tokens)) {
       const candidate = { ...c.syntax.tokens };
       delete candidate[key];

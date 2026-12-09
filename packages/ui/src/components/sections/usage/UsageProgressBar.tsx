@@ -5,8 +5,6 @@ import type { QuotaTone } from '@/lib/quota';
 
 interface UsageProgressBarProps {
   percent: number | null;
-  /** Resolved quota tone (PRD-020 paces eligible windows); already computed by
-   * the caller so the bar can never disagree with the value beside it. */
   tone?: QuotaTone;
   tonePercent?: number | null;
   className?: string;

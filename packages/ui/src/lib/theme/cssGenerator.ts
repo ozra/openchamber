@@ -6,14 +6,10 @@ import { resolveSyntaxTokens } from './syntax';
 import { withOpacity } from './color';
 import { getReadableThemeColors } from './readableColors';
 
-// How the timeline rail paints spans when a theme says nothing (OCH-001):
-// full strength on dark themes; on light ones translucent, with dark hues
-// lifted to a minimum lightness so they don't read heavy on the page.
 const TIMELINE_RAIL_REST_OPACITY_DARK = 1;
 const TIMELINE_RAIL_REST_OPACITY_LIGHT = 0.55;
 const TIMELINE_RAIL_MIN_LIGHTNESS_DARK = 0;
 const TIMELINE_RAIL_MIN_LIGHTNESS_LIGHT = 0.62;
-// System records are rare and worth noticing, so they default to a loud cyan.
 const TIMELINE_RAIL_SYSTEM_DARK = '#00FFFF';
 const TIMELINE_RAIL_SYSTEM_LIGHT = '#0097A7';
 
@@ -71,8 +67,6 @@ export class CSSVariableGenerator {
       cssVars.push(...this.generateConfigVariables(theme.config));
     }
 
-    // OCH-001 (fork): dark ink on a light background reads heavier than light
-    // ink on a dark one, so the timeline rail rests lighter on light themes.
     const isDarkTheme = theme.metadata.variant === 'dark';
     const railRestOpacity = theme.config?.timelineRail?.restOpacity
       ?? (isDarkTheme ? TIMELINE_RAIL_REST_OPACITY_DARK : TIMELINE_RAIL_REST_OPACITY_LIGHT);
@@ -345,8 +339,6 @@ const sidebarBaseRgb = hexToRgb(theme.colors.surface.muted);
     vars.push(`  --tools-title: ${tools?.title || theme.colors.surface.foreground};`);
     vars.push(`  --tools-description: ${tools?.description || this.opacity(theme.colors.surface.mutedForeground, 0.6)};`);
 
-    // Per-tool prefix label colors (PRD-011). Emit only the tools the theme defines.
-
     if (tools?.labels) {
       for (const [key, value] of Object.entries(tools.labels)) {
         const labelKey = normalizeToolLabelKey(key);
@@ -481,8 +473,6 @@ const sidebarBaseRgb = hexToRgb(theme.colors.surface.muted);
     vars.push('  --code-inline-line-height: 1rem;');
     vars.push('  --code-inline-letter-spacing: 0;');
     vars.push('  --code-inline-font-weight: 400;');
-    // Tool and Markdown code output can stream. Keep its used line height on
-    // the pixel grid so incremental content growth cannot accumulate remainders.
     vars.push('  --code-block-line-height: round(1.4rem, 1px);');
     vars.push('  --code-block-letter-spacing: 0;');
     vars.push('  --code-block-font-weight: 400;');

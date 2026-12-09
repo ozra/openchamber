@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
+import http from 'node:http';
 import express from 'express';
 import path from 'path';
 
@@ -384,6 +385,110 @@ describe('OpenCode proxy SSE forwarding', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, source: 'external-host' });
+  });
+
+  const startCredentialEchoProxy = async (authHeaders) => {
+    const upstream = express();
+    upstream.use('/api', (req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.json({
+          cookie: req.headers.cookie ?? null,
+          authorization: req.headers.authorization ?? null,
+          secFetchSite: req.headers['sec-fetch-site'] ?? null,
+        });
+      });
+    });
+    upstreamServer = await listen(upstream);
+    const upstreamPort = upstreamServer.address().port;
+    const baseUrl = `http://127.0.0.1:${upstreamPort}`;
+
+    const app = express();
+    registerOpenCodeProxy(app, {
+      fs: {},
+      os: {},
+      path,
+      OPEN_CODE_READY_GRACE_MS: 0,
+      getRuntime: () => ({
+        openCodePort: upstreamPort,
+        openCodeBaseUrl: baseUrl,
+        isOpenCodeReady: true,
+        openCodeNotReadySince: 0,
+        isRestartingOpenCode: false,
+      }),
+      getOpenCodeAuthHeaders: () => authHeaders,
+      buildOpenCodeUrl: (requestPath) => `${baseUrl}${requestPath}`,
+      ensureOpenCodeApiPrefix: () => {},
+    });
+    proxyServer = await listen(app);
+    return proxyServer.address().port;
+  };
+
+  const clientCredentials = {
+    cookie: 'oc_ui_session_3001=ui-session-secret',
+    authorization: 'Bearer ui-client-token',
+    'sec-fetch-site': 'cross-site',
+  };
+
+  it('keeps client credentials away from OpenCode and sends its configured authorization', async () => {
+    const proxyPort = await startCredentialEchoProxy({ Authorization: 'Basic opencode-credential' });
+
+    const response = await fetch(`http://127.0.0.1:${proxyPort}/api/config/providers`, { headers: clientCredentials });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      cookie: null,
+      authorization: 'Basic opencode-credential',
+      secFetchSite: null,
+    });
+  });
+
+  it('sends no client authorization when OpenCode has none configured', async () => {
+    const proxyPort = await startCredentialEchoProxy({});
+
+    const response = await fetch(`http://127.0.0.1:${proxyPort}/api/config/providers`, { headers: clientCredentials });
+
+    expect(await response.json()).toEqual({ cookie: null, authorization: null, secFetchSite: null });
+  });
+
+  it('keeps client credentials away from OpenCode on a request that expects 100-continue', async () => {
+    const proxyPort = await startCredentialEchoProxy({ Authorization: 'Basic opencode-credential' });
+    const body = JSON.stringify({ hello: 'world' });
+
+    const data = await new Promise((resolve, reject) => {
+      const request = http.request({
+        host: '127.0.0.1',
+        port: proxyPort,
+        method: 'POST',
+        path: '/api/session/abc/prompt',
+        headers: {
+          ...clientCredentials,
+          expect: '100-continue',
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(body),
+        },
+      }, (response) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => {
+          try {
+            resolve({ status: response.statusCode, json: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+          } catch (error) {
+            reject(error);
+          }
+        });
+      });
+      request.on('error', reject);
+      request.on('continue', () => request.end(body));
+      request.setTimeout(5000, () => request.destroy(new Error('Timed out waiting for proxy response')));
+    });
+
+    expect(data.status).toBe(200);
+    expect(data.json).toEqual({
+      cookie: null,
+      authorization: 'Basic opencode-credential',
+      secFetchSite: null,
+    });
   });
 
   it('replays parsed urlencoded bodies to generic API proxy requests', async () => {
@@ -959,6 +1064,52 @@ describe('OpenCode proxy SSE forwarding', () => {
     expect(cleared.metadata).toEqual({});
   });
 
+  it('serves turns that ended before the unread baseline as seen', async () => {
+    const upstream = express();
+    upstream.get('/api/session', (_req, res) => {
+      res.json({
+        data: [
+          { id: 'ses_old', time: { created: 1, updated: 2, idle: 100 } },
+          { id: 'ses_new', time: { created: 1, updated: 3, idle: 900, viewed: 50 } },
+        ],
+        cursor: {},
+      });
+    });
+    upstream.get('/api/session/ses_old', (_req, res) => {
+      res.json({ id: 'ses_old', time: { created: 1, updated: 2, idle: 100 } });
+    });
+    upstreamServer = await listen(upstream);
+    const upstreamPort = upstreamServer.address().port;
+    const externalBaseUrl = `http://127.0.0.1:${upstreamPort}`;
+
+    const app = express();
+    registerOpenCodeProxy(app, {
+      fs: {},
+      os: {},
+      path,
+      OPEN_CODE_READY_GRACE_MS: 0,
+      getRuntime: () => ({
+        openCodePort: upstreamPort,
+        openCodeBaseUrl: externalBaseUrl,
+        isOpenCodeReady: true,
+        openCodeNotReadySince: 0,
+        isRestartingOpenCode: false,
+      }),
+      getOpenCodeAuthHeaders: () => ({}),
+      buildOpenCodeUrl: (requestPath) => `${externalBaseUrl}${requestPath}`,
+      ensureOpenCodeApiPrefix: () => {},
+      getUnreadBaseline: async () => 500,
+    });
+    proxyServer = await listen(app);
+    const proxyPort = proxyServer.address().port;
+
+    const list = await (await fetch(`http://127.0.0.1:${proxyPort}/api/session`)).json();
+    expect(list.data[0].time).toEqual({ created: 1, updated: 2, idle: 100, viewed: 100 });
+    expect(list.data[1].time).toEqual({ created: 1, updated: 3, idle: 900, viewed: 50 });
+    const detail = await (await fetch(`http://127.0.0.1:${proxyPort}/api/session/ses_old`)).json();
+    expect(detail.time.viewed).toBe(100);
+  });
+
   it('hands the first page of the session list to the spaces merge, and later pages not', async () => {
     const upstream = express();
     upstream.get('/api/session', (req, res) => res.json({ data: [{ id: 'h1', location: { directory: '/repo' }, title: 'host', permissions: {} }], cursor: { next: req.query.cursor ? undefined : 'p2' } }));
@@ -1155,14 +1306,80 @@ describe('OpenCode proxy SSE forwarding', () => {
     await expect(response.json()).resolves.toMatchObject({ error: 'OpenCode upstream timed out' });
   });
 
-  it('does not log proxy error when the client aborts the request', async () => {
+  it.each([0, 12345])('configures proxy deadline and socket timers for %i ms', async (timeoutMs) => {
+    let socketTimeoutCalls;
+    let proxyRequestSocket;
+    const upstream = express();
+    upstream.get('/api/slow', (_req, res) => {
+      socketTimeoutCalls = socketTimeoutSpy.mock.calls.filter((_, index) =>
+        socketTimeoutSpy.mock.contexts[index] === proxyRequestSocket);
+      res.status(200).json({ ok: true });
+    });
+    upstreamServer = await listen(upstream);
+    const upstreamPort = upstreamServer.address().port;
+    const externalBaseUrl = `http://127.0.0.1:${upstreamPort}`;
+
+    const app = express();
+    registerOpenCodeProxy(app, {
+      fs: {},
+      os: {},
+      path,
+      OPEN_CODE_READY_GRACE_MS: 0,
+      LONG_REQUEST_TIMEOUT_MS: timeoutMs,
+      getRuntime: () => ({
+        openCodePort: upstreamPort,
+        openCodeBaseUrl: externalBaseUrl,
+        isOpenCodeReady: true,
+        openCodeNotReadySince: 0,
+        isRestartingOpenCode: false,
+      }),
+      getOpenCodeAuthHeaders: () => ({}),
+      buildOpenCodeUrl: (requestPath) => `${externalBaseUrl}${requestPath}`,
+      ensureOpenCodeApiPrefix: () => {},
+    });
+    proxyServer = await listen(app);
+    const proxyPort = proxyServer.address().port;
+
+    proxyServer.prependListener('request', (req) => { proxyRequestSocket = req.socket; });
+    const deadlineSpy = vi.spyOn(globalThis, 'setTimeout');
+    const socketTimeoutSpy = vi.spyOn(net.Socket.prototype, 'setTimeout');
+    const outgoingTimeoutSpy = vi.spyOn(http.ClientRequest.prototype, 'setTimeout');
+    const response = await new Promise((resolve, reject) => {
+      http.get(`http://127.0.0.1:${proxyPort}/api/slow`, (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()) }));
+        res.on('error', reject);
+      }).on('error', reject);
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ ok: true });
+    const deadlineDelays = deadlineSpy.mock.calls.map(([, delay]) => delay);
+    expect(deadlineDelays).not.toContain(240000);
+    if (timeoutMs === 0) {
+      expect(deadlineDelays).not.toContain(0);
+      expect(socketTimeoutCalls.filter(([delay]) => delay > 0)).toEqual([]);
+      expect(outgoingTimeoutSpy).not.toHaveBeenCalled();
+    } else {
+      expect(deadlineDelays).toContain(timeoutMs);
+      expect(socketTimeoutCalls).toContainEqual([timeoutMs]);
+      expect(outgoingTimeoutSpy).toHaveBeenCalledWith(timeoutMs, expect.any(Function));
+    }
+  }, 30_000);
+
+  it.each([0, 5000])('closes upstream before headers when the client disconnects with a %i ms timeout', async (timeoutMs) => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const upstream = express();
     let markUpstreamReceived;
     const upstreamReceived = new Promise((resolve) => {
       markUpstreamReceived = resolve;
     });
-    upstream.get('/api/hang', () => {
+    let upstreamClosed = false;
+    upstream.post('/api/hang', express.json(), (req, res) => {
+      expect(req.complete).toBe(true);
+      expect(req.body).toEqual({ prompt: 'hello' });
+      res.once('close', () => { upstreamClosed = true; });
       markUpstreamReceived();
     });
     upstreamServer = await listen(upstream);
@@ -1175,7 +1392,7 @@ describe('OpenCode proxy SSE forwarding', () => {
       os: {},
       path,
       OPEN_CODE_READY_GRACE_MS: 0,
-      LONG_REQUEST_TIMEOUT_MS: 5000,
+      LONG_REQUEST_TIMEOUT_MS: timeoutMs,
       getRuntime: () => ({
         openCodePort: upstreamPort,
         openCodeBaseUrl: externalBaseUrl,
@@ -1192,13 +1409,20 @@ describe('OpenCode proxy SSE forwarding', () => {
 
     const controller = new AbortController();
     const fetchPromise = fetch(`http://127.0.0.1:${proxyPort}/api/hang`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: 'hello' }),
       signal: controller.signal,
     }).catch(() => {});
 
     await upstreamReceived;
     controller.abort();
     await fetchPromise;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    try {
+      await vi.waitFor(() => expect(upstreamClosed).toBe(true));
+    } finally {
+      upstreamServer.closeAllConnections();
+    }
 
     const proxyErrorLogs = errorSpy.mock.calls
       .map((call) => call.join(' '))

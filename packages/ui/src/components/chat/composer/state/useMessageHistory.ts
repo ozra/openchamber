@@ -1,11 +1,3 @@
-/**
- * Walking back through previously sent messages with the arrow keys.
- *
- * History arrives oldest to newest. The cursor spans `0..history.length`, with
- * `history.length` reserved for the live draft endpoint. Moving away from a
- * cursor stores the current value as an overlay for that cursor so edits survive
- * round-trips through history.
- */
 
 import React from 'react';
 
@@ -27,25 +19,12 @@ export interface HistoryStep<TAttachment> {
 }
 
 export interface PromptHistoryNavigationInput {
-    /** True when the composer holds no text at all. */
     empty: boolean;
-    /** True when the caret sits at the very start of the text. */
     caretAtStart: boolean;
-    /** True when the caret sits at the very end of the text. */
     caretAtEnd: boolean;
-    /** True while an autocomplete popup owns the arrow keys. */
     autocompleteOpen: boolean;
 }
 
-/**
- * Whether the composer may step into prompt history on an arrow key.
- *
- * Default is off: the arrows move the caret unless the user opted back into
- * walking history (chat setting "Arrow keys recall previous prompts").
- * When enabled, ArrowUp enters only from an empty field or the start of the
- * text, and ArrowDown only from an empty field or the end — the exact
- * conditions the composer applied before the setting existed.
- */
 export function canWalkPromptHistory(
     enabled: boolean,
     direction: 'older' | 'newer',
@@ -58,10 +37,14 @@ export function canWalkPromptHistory(
 }
 
 export interface MessageHistory<TAttachment> {
-    /** True while showing a recalled message rather than the user's draft. */
     isBrowsing: boolean;
     older: (currentValue: MessageHistoryValue<TAttachment>) => MessageHistoryValue<TAttachment> | null;
     newer: (currentValue: MessageHistoryValue<TAttachment>) => MessageHistoryValue<TAttachment> | null;
+    jumpTo: (
+        index: number,
+        currentValue: MessageHistoryValue<TAttachment>,
+        expectedValue: MessageHistoryValue<TAttachment>,
+    ) => MessageHistoryValue<TAttachment> | null;
     reset: () => void;
 }
 
@@ -207,6 +190,29 @@ export function stepNewer<TAttachment>(
     };
 }
 
+export function jumpToEntry<TAttachment>(
+    state: HistoryState<TAttachment>,
+    history: readonly MessageHistoryValue<TAttachment>[],
+    index: number,
+    currentValue: MessageHistoryValue<TAttachment>,
+    expectedValue: MessageHistoryValue<TAttachment>,
+): HistoryStep<TAttachment> {
+    const synchronizedState = syncHistoryState(state, history, state.identity);
+    if (!Number.isInteger(index) || index < 0 || index >= history.length) {
+        return { state: synchronizedState, value: null };
+    }
+
+    const target = history[index]!;
+    if (!valuesEqual(target, expectedValue)) return { state: synchronizedState, value: null };
+
+    const overlays = new Map(withOverlay(synchronizedState.overlays, synchronizedState.cursor, currentValue));
+    overlays.delete(index);
+    return {
+        state: { ...synchronizedState, cursor: index, overlays },
+        value: target,
+    };
+}
+
 export function syncHistoryState<TAttachment>(
     state: HistoryState<TAttachment>,
     history: readonly MessageHistoryValue<TAttachment>[],
@@ -234,6 +240,8 @@ export function useMessageHistory<TAttachment>(
     identity: string,
 ): MessageHistory<TAttachment> {
     const [state, setState] = React.useState(() => createHistoryState(history, identity));
+    const stateRef = React.useRef(state);
+    stateRef.current = state;
 
     React.useEffect(() => {
         setState((currentState) => syncHistoryState(currentState, history, identity));
@@ -253,6 +261,18 @@ export function useMessageHistory<TAttachment>(
         return step.value;
     }, [history, state]);
 
+    const jumpTo = React.useCallback((
+        index: number,
+        currentValue: MessageHistoryValue<TAttachment>,
+        expectedValue: MessageHistoryValue<TAttachment>,
+    ) => {
+        const synchronizedState = syncHistoryState(stateRef.current, history, identity);
+        const step = jumpToEntry(synchronizedState, history, index, currentValue, expectedValue);
+        stateRef.current = step.state;
+        setState(step.state);
+        return step.value;
+    }, [history, identity]);
+
     const reset = React.useCallback(() => {
         setState((currentState) => resetHistoryState(currentState, history));
     }, [history]);
@@ -261,6 +281,7 @@ export function useMessageHistory<TAttachment>(
         isBrowsing: state.cursor !== history.length,
         older,
         newer,
+        jumpTo,
         reset,
     };
 }

@@ -1,0 +1,4 @@
+/*.md text eol=lf
+/done/*.md text eol=lf
+/templates/*.md text eol=lf
+/.gitattributes text eol=lf

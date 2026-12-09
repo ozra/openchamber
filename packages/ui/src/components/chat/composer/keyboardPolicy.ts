@@ -6,22 +6,19 @@ export interface EnterKeyPolicyInput {
     shiftKey: boolean;
     ctrlKey: boolean;
     metaKey: boolean;
+    altKey: boolean;
+    returnKeySends?: boolean;
 }
 
 export const shouldSubmitEnter = (input: EnterKeyPolicyInput): boolean => {
-    // Mobile and the expanded composer only ever send with Ctrl/Cmd held.
     const isCtrlEnter = input.ctrlKey || input.metaKey;
-    if (input.isMobile) return isCtrlEnter;
+    if (input.isMobile) return isCtrlEnter || (input.returnKeySends === true && !input.shiftKey && !input.altKey);
     if (input.isDesktopExpanded) return isCtrlEnter;
 
     if (!input.enterToSendConfigured) {
-        return !input.shiftKey && (isCtrlEnter || !input.isMobile);
+        return !input.shiftKey && (!input.altKey || isCtrlEnter);
     }
-    // PRD-031 (fork): Shift+Enter is a newline whatever else is held. Upstream
-    // makes it submit when "Enter sends" is off, which spends the one chord
-    // every editor uses for a line break; the fork keeps Ctrl/Cmd+Enter as the
-    // only send in that mode.
-    const sendsWithEnter = input.enterToSend && !input.shiftKey;
+    const sendsWithEnter = input.enterToSend && !input.shiftKey && !input.altKey;
 
     return isCtrlEnter || sendsWithEnter;
 };
@@ -30,7 +27,13 @@ export interface EnterModifierState {
     shiftKey: boolean;
     ctrlKey: boolean;
     metaKey: boolean;
+    altKey?: boolean;
 }
+
+export const shouldPreserveDeferredEnterShift = (input: {
+    isMobile: boolean;
+    hasHardwareKeyboard: boolean;
+}): boolean => !input.isMobile || input.hasHardwareKeyboard;
 
 export const restoreDeferredEnterModifiers = (
     event: EnterModifierState,
@@ -42,4 +45,5 @@ export const restoreDeferredEnterModifiers = (
     }
     if (modifiers.ctrlKey) Object.defineProperty(event, 'ctrlKey', { value: true });
     if (modifiers.metaKey) Object.defineProperty(event, 'metaKey', { value: true });
+    if (modifiers.altKey) Object.defineProperty(event, 'altKey', { value: true });
 };

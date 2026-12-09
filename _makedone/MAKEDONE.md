@@ -32,3 +32,4 @@ notes): `../custom-dev/README.md`; shared technical design: `../custom-dev/DOCUM
   validation). `related` is informational only.
 - Commit messages for ticket work include every implemented ticket id (e.g. OCH-011, OCH-012).
 - Do not run git/GitHub commands unless the user asks (repo AGENTS.md).
+- A comment heading is `### <YYYY-MM-DD HH:mm UTC> · <author>`. As an agent, sign `<author>` as `<agent name> (<model>, <session id>)` — for example `### 2026-11-12 16:03 · my-agent (Some Model 1.2, ses_0a1b2c3d4e5f)` — the model as your runtime names it, then that system's session id. Let `mdo comment`/`set`/`log` write the heading (`--author` or `MDO_AUTHOR` carries the whole string). Record what your runtime exposes, omit what it does not, never invent it.

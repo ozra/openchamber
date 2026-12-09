@@ -1,15 +1,10 @@
 import type { PlacedRailSpan } from './layoutRailSpans';
 
-/** A map entry stands for a prompt or a reply. */
 export type ConversationMapKind = 'prompt' | 'reply';
 
-/** The map's sizes in rem; `resolveConversationMapMetrics` turns them into px. */
 const MAP_SIZES_REM = {
-    /** Height of a one-line box. */
     boxHeight: 1.25,
-    /** Free space kept between two boxes. */
     boxGap: 0.125,
-    /** Dots of one kind closer than this merge into one. */
     dotPitch: 0.3125,
 };
 
@@ -23,33 +18,26 @@ export const resolveConversationMapMetrics = (rootFontPx: number): ConversationM
 
 interface ConversationMapBox {
     kind: ConversationMapKind;
-    /** Index into the placed spans. */
     index: number;
-    /** Rail px of the box's middle, kept inside the rail. */
     center: number;
 }
 
 interface ConversationMapDot {
     kind: ConversationMapKind;
-    /** Rail px of the left-out span's middle. */
     center: number;
 }
 
 interface ConversationMapLayout {
-    /** In rail order. */
     boxes: ConversationMapBox[];
-    /** Left-out boxes, in rail order. */
     dots: ConversationMapDot[];
 }
 
 interface MapEntry {
     kind: ConversationMapKind;
     index: number;
-    /** A prompt, or the last reply before the next prompt or the end. */
     leading: boolean;
 }
 
-/** Every prompt and reply; each turn's last reply is marked as leading. */
 const collectEntries = (placed: readonly PlacedRailSpan[]): MapEntry[] => {
     const entries: MapEntry[] = [];
     let lastReply: MapEntry | null = null;
@@ -68,13 +56,6 @@ const collectEntries = (placed: readonly PlacedRailSpan[]): MapEntry[] => {
     return entries;
 };
 
-/**
- * One-line boxes for the prompts and replies at their rail positions. Boxes
- * that would overlap thin out: prompts are placed first, then each turn's
- * last reply, then the other replies, earlier first within each group, and a
- * box that collides with one already placed becomes a dot. Dots of one kind
- * closer than `dotPitch` merge.
- */
 export const layoutConversationMap = (
     placed: readonly PlacedRailSpan[],
     railHeight: number,
@@ -91,7 +72,6 @@ export const layoutConversationMap = (
         ...entries.filter((entry) => entry.kind === 'reply' && entry.leading),
         ...entries.filter((entry) => entry.kind === 'reply' && !entry.leading),
     ];
-    // Placed centers, kept sorted for the neighbour check.
     const taken: number[] = [];
     const boxes: ConversationMapBox[] = [];
     const leftOut: ConversationMapDot[] = [];

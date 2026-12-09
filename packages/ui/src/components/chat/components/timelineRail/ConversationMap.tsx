@@ -17,22 +17,14 @@ type ConversationMapProps = {
     emptyPreviewLabel: string;
 };
 
-// Prompt boxes sit PROMPT_OFFSET farther from the rail than reply boxes, both
-// edges, so prompts and replies alternate sides like a chat, as the prompt
-// lane sits farthest out on the rail. Both widths come from the module that
-// measures the map's room, so the two cannot drift apart.
 const BOX_WIDTH = CONVERSATION_MAP_BOX_WIDTH_CSS;
 const PROMPT_OFFSET = CONVERSATION_MAP_PROMPT_OFFSET_CSS;
 const DOT_SIZE_REM = 0.1875;
-// Dots sit in the room between the boxes and the rail (`me-3`), a prompt's
-// farther out than a reply's.
 const DOT_INSET_REM = { prompt: 0.45, reply: 0.15 } satisfies Record<ConversationMapKind, number>;
 
-// Translucent tone steps of the text color over the chat background, so the
-// boxes read in every theme; prompts a step brighter than replies.
 const BOX_FILL = {
-    prompt: 'bg-[color-mix(in_srgb,var(--surface-foreground)_18%,color-mix(in_srgb,var(--surface-background)_72%,transparent))]',
-    reply: 'bg-[color-mix(in_srgb,var(--surface-foreground)_9%,color-mix(in_srgb,var(--surface-background)_72%,transparent))]',
+    prompt: 'bg-[color-mix(in_srgb,var(--surface-foreground)_18%,color-mix(in_srgb,var(--surface-background)_84%,transparent))]',
+    reply: 'bg-[color-mix(in_srgb,var(--surface-foreground)_9%,color-mix(in_srgb,var(--surface-background)_84%,transparent))]',
 } satisfies Record<ConversationMapKind, string>;
 const TEXT_TONE = {
     prompt: 'text-[color-mix(in_srgb,var(--surface-foreground)_88%,transparent)]',
@@ -43,19 +35,13 @@ const DOT_TONE = {
     reply: 'bg-muted-foreground',
 } satisfies Record<ConversationMapKind, string>;
 
-/**
- * One-line boxes for the prompts and replies beside the rail, shown
- * while its hover card is. Presentation only: the rail keeps every pointer
- * and key, and the card paints above the map. Memoized on the layout, so
- * moving the highlight never re-renders it.
- */
 export const ConversationMap = React.memo(function ConversationMap({ placed, railHeight, metrics, emptyPreviewLabel }: ConversationMapProps) {
     const { boxes, dots } = React.useMemo(
         () => layoutConversationMap(placed, railHeight, metrics),
         [metrics, placed, railHeight],
     );
     return (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 inset-e-full z-20">
+        <div aria-hidden="true" data-timeline-conversation-map="" className="pointer-events-none absolute inset-y-0 inset-e-full z-20">
             {boxes.map((box) => {
                 const { span } = placed[box.index];
                 return (

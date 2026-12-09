@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { Message, Part, ToolInput } from '@/lib/opencode/model';
 import { normalizeToolName } from '@/lib/opencode/tools';
+import { readSourceControlProvider } from '@/lib/source-control/providers/registry';
 
 import { isHiddenUserMessage } from '../../message/hiddenUserMessage';
 import { normalizeUserDisplayParts } from '../../message/normalizeUserDisplayParts';
@@ -9,47 +10,27 @@ import { filterVisibleParts, isEmptyTextPart, normalizeParts } from '../../messa
 import type { TimelineEntry } from '../../lib/turns/timelineEntries';
 import type { ChatMessageEntry } from '../../lib/turns/types';
 
-/** What a span stands for; the lane and the color follow from it. */
 export type RailSpanKind = 'user' | 'agent' | 'reasoning' | 'tool' | 'system';
 
 export type RailLane = 'start' | 'center' | 'end';
 
 export interface RailSpan {
-    /**
-     * Stable across re-projections and unique in the session: the part id for
-     * text and reasoning (which carry their message id), `<message id>:<part
-     * id>` for a tool call (its part id is the provider's call id, which a
-     * provider may repeat across turns), the message id for single-record
-     * messages.
-     */
     spanId: string;
-    /** The list row the span renders in (`TimelineEntry.key`). */
     rowKey: string;
     turnId: string | null;
     messageId: string;
     partId?: string;
     kind: RailSpanKind;
-    /** Normalized tool name, for tool spans. */
     toolName?: string;
     toolFailed?: boolean;
-    /** Characters of user-visible source text the span represents. */
     contentChars: number;
-    /**
-     * Rough rendered height in Chat, px. Only its share of the row matters:
-     * the list knows where rows are, not where parts sit inside them.
-     */
     rowWeight: number;
-    /** Plain text for the hover card; empty when the span has no text. */
     preview: string;
-    /** The span is the message that opens its turn, so a click jumps to the turn. */
     opensTurn: boolean;
 }
 
 const PREVIEW_MAX_CHARS = 200;
 
-// Rendered-height guesses for placing spans inside a row. Text wraps at about
-// 90 characters a line in the chat column; tool rows, reasoning blocks and
-// notices show a header line whatever their size.
 const TEXT_CHARS_PER_LINE = 90;
 const TEXT_LINE_PX = 22;
 const TEXT_BLOCK_PX = 24;
@@ -70,19 +51,12 @@ const toPreview = (text: string): string => {
     return collapsed.length > PREVIEW_MAX_CHARS ? `${collapsed.slice(0, PREVIEW_MAX_CHARS - 1)}…` : collapsed;
 };
 
-/**
- * Size of the tool arguments as the expanded row shows them: each value's
- * JSON, without the top-level keys, which are labels. The log scale makes a
- * string's two quotes irrelevant.
- */
 const countInputChars = (input: ToolInput): number => {
     let sum = 0;
     for (const value of Object.values(input)) sum += JSON.stringify(value).length;
     return sum;
 };
 
-// The argument that names what a call is about, in the order the preview
-// prefers them. A field of another type drops out alone.
 const previewField = z.string().optional().catch(undefined);
 const toolPreviewSchema = z.object({
     description: previewField,
@@ -107,7 +81,6 @@ const joinedText = (parts: readonly Part[]): string => parts
     .filter(Boolean)
     .join('\n');
 
-/** The text a single-record message shows; `null` for records Chat does not show as a row of their own. */
 const recordText = (info: Message): string | null => {
     switch (info.role) {
         case 'synthetic':
@@ -175,7 +148,7 @@ const projectMessage = (message: ChatMessageEntry, row: RowContext, includeReaso
             out.push({ ...base, kind: 'system', contentChars: text.length, rowWeight: NOTICE_ROW_PX, preview: toPreview(text), opensTurn: false });
             return;
         }
-        const text = joinedText(normalizeUserDisplayParts(normalizeParts(message.parts)));
+        const text = joinedText(normalizeUserDisplayParts(normalizeParts(message.parts), readSourceControlProvider));
         out.push({
             ...base,
             kind: 'user',
@@ -216,15 +189,8 @@ const projectEntry = (entry: TimelineEntry, includeReasoning: boolean): RailSpan
     return spans;
 };
 
-// The list keeps an unchanged row's entry object across renders
-// (`buildHistoryEntries`), so only rows that changed are projected again.
-// One cache per reasoning setting, so flipping it never serves stale spans.
 const spansByEntry = { shown: new WeakMap<TimelineEntry, RailSpan[]>(), hidden: new WeakMap<TimelineEntry, RailSpan[]>() };
 
-/**
- * Every span of the rendered rows, in transcript order. Reasoning spans
- * follow the "Show reasoning traces" setting, as Chat does.
- */
 export const projectRailSpans = (entries: readonly TimelineEntry[], includeReasoning: boolean): RailSpan[] => {
     const cache = includeReasoning ? spansByEntry.shown : spansByEntry.hidden;
     const spans: RailSpan[] = [];

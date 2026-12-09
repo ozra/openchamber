@@ -1,4 +1,4 @@
-<!-- makedone-spec version=3 sha256=29f3890203585a5a687f37fffdf8f36b8e275e32f0b84c04a50ccbb9a8828fb9 -->
+<!-- makedone-spec version=3 sha256=60b0d2e1d35bc093fbe63d7c9619efce6973ec327b744879dba22b7dc35547e4 -->
 # makedone format — version 3
 
 A makedone project is a directory of Markdown files. Everything can be read and
@@ -14,12 +14,22 @@ project key plus its number, never its path.
 - KEY-NNN-slug.md      open tickets
 - KEY-NNN-slug.md.d/   optional attachments of that ticket (any files)
 - done/                finished tickets (done, dropped) with their .md.d/
+- .gitattributes       LF checkout rules for owned text, excluding attachment trees
+
+## Text encoding and line endings
+
+Owned text (tickets, MAKEDONE.md, SPEC.md and templates) is UTF-8 with canonical LF
+line endings. CRLF is accepted on read and reported as a warning; fix normalizes it.
+Any tool write to owned text normalizes the entire file to LF. Semantic text
+comparisons ignore CRLF versus LF after an exact-equality fast path. Backups and
+concurrent-edit checks remain byte-exact. Attachment contents are never normalized.
 
 ## Project file (MAKEDONE.md)
 
 YAML frontmatter:
 - makedone: format version, an integer (this is 3). Bumped only on a breaking change.
 - key: project key, [A-Z][A-Z0-9]{1,5}, unique among projects.
+  This field must be uppercase; a lowercase or mixed-case marker key is an error.
 - project_id: 12 lowercase hex characters, equal in every checkout of the project.
 - name: display name.
 - kinds: list of ticket kinds used here; each has templates/<kind>.md.
@@ -28,9 +38,19 @@ The body describes the project and how it is worked on; the project owns it.
 
 ## Tickets
 
-Filename: KEY-NNN-slug.md, regex ^([A-Z][A-Z0-9]{1,5})-([0-9]{3,})-(.+)\.md$
+Filename: KEY-NNN-slug.md, read regex ^([A-Z][A-Z0-9]{1,5})-([0-9]+)-(.+)\.md$
+(ASCII case-insensitive, including the slug and extension for filename uniqueness).
+Canonical filenames use an uppercase key, lowercase slug and .md extension.
+Noncanonical filename case or number padding is a warning; fix --naming repairs it.
+Case-only renames use a temporary name and never overwrite another file.
 - The id is KEY-number. Numbers compare numerically (KEY-1 = KEY-001); padding to
   number_width only sorts files, larger numbers have more digits.
+- Keys and ids compare ASCII case-insensitively everywhere: queries, references,
+  aliases, duplicate detection and number allocation. Command input accepts mixed
+  case silently; display and newly written ids use uppercase keys. Stored reference
+  keys that are not uppercase are warnings. Slugs do not change ticket identity.
+- Filenames differing only in case (including slug case) collide; two files holding
+  the same key + number are ambiguous regardless of slug or padding.
 - A new ticket takes the highest number used by its key + 1, counting open tickets,
   done/ and aliases.
 - The title is the first "# " heading; the slug is the title as lowercase ASCII

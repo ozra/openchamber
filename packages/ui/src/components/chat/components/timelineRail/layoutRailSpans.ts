@@ -1,39 +1,22 @@
 import { laneOfKind, type RailLane, type RailSpan } from './projectRailSpans';
 
-/** Content at or past this many characters paints at the maximum length. */
 export const RAIL_SPAN_CONTENT_CUTOFF = 10_000;
 
-/**
- * The rail's sizes, in rem so they follow the interface size setting like the
- * rest of the UI (it scales the root font size). `resolveRailMetrics` turns
- * them into px snapped to device pixels.
- */
 const RAIL_SIZES_REM = {
-    /** Width of a span. */
     spanWidth: 0.3125,
-    /** Background between two lanes. */
     laneGap: 0.09375,
-    /** Shortest painted span, the span's own width: the smallest mark is a circle. */
     minLength: 0.3125,
     maxLength: 1.75,
-    /**
-     * A pointer this close to a span still reaches it. Between two spans the
-     * nearer one wins, so the space between neighbours splits at the midpoint.
-     */
     hitReach: 0.5,
-    /** What a pointer over another lane adds to its distance from a span, per lane. */
     lanePenalty: 0.375,
-    /** Empty rail between two spans is cut down to this. */
     gapMax: 0.4375,
     frameMinHeight: 0.375,
 };
 
 export type RailMetrics = { readonly [Key in keyof typeof RAIL_SIZES_REM]: number } & {
-    /** One device pixel, for the edge that sets neighbouring spans apart. */
     readonly hairline: number;
 };
 
-/** The rail's sizes in px for a root font size and device pixel ratio, each a whole number of device pixels. */
 export const resolveRailMetrics = (rootFontPx: number, devicePixelRatio: number): RailMetrics => {
     const ratio = devicePixelRatio > 0 ? devicePixelRatio : 1;
     const toPx = (rem: number) => Math.max(1, Math.round(rem * rootFontPx * ratio)) / ratio;
@@ -53,18 +36,15 @@ export const resolveRailMetrics = (rootFontPx: number, devicePixelRatio: number)
 const LOG_CUTOFF = Math.log1p(RAIL_SPAN_CONTENT_CUTOFF);
 const LANE_INDEX = { start: 0, center: 1, end: 2 } satisfies Record<RailLane, number>;
 const SCALE_SEARCH_STEPS = 40;
-/** How much of its length a span gives up when it runs into the next one in its lane. */
 const OVERLAP_SHRINK_MAX = 0.3;
 const FILL_TOLERANCE_PX = 0.5;
 
-/** Painted length on the shared logarithmic content scale. */
 export const resolveSpanLength = (contentChars: number, metrics: RailMetrics): number => {
     const chars = Math.max(0, Math.min(contentChars, RAIL_SPAN_CONTENT_CUTOFF));
     const ratio = Math.log1p(chars) / LOG_CUTOFF;
     return metrics.minLength + ratio * (metrics.maxLength - metrics.minLength);
 };
 
-/** A list row's place in the scroll content, px. */
 export interface RailRowGeometry {
     top: number;
     size: number;
@@ -72,23 +52,19 @@ export interface RailRowGeometry {
 
 export interface PlacedRailSpan {
     span: RailSpan;
-    /** Rail px from the rail's top edge. */
     top: number;
     length: number;
-    /** Content past the cutoff: the span carries the overflow marker. */
     overflows: boolean;
 }
 
 export interface RailLayout {
     placed: PlacedRailSpan[];
-    /** Maps a scroll-content offset onto the rail; the viewport frame uses it. */
     toRail: (contentY: number) => number;
 }
 
 interface LayoutRailSpansInput {
     spans: readonly RailSpan[];
     rowGeometry: (rowKey: string) => RailRowGeometry | undefined;
-    /** Height of the whole scroll content, px. */
     contentHeight: number;
     railHeight: number;
     metrics: RailMetrics;
@@ -107,20 +83,12 @@ interface Anchor {
 
 const EMPTY_LAYOUT: RailLayout = { placed: [], toRail: () => 0 };
 
-/**
- * Where each span sits in the scroll content. A row's spans share its extent
- * by their estimated rendered height. Spans of a row the list has not
- * positioned yet are left out.
- */
 const resolveContentSpans = (
     spans: readonly RailSpan[],
     rowGeometry: LayoutRailSpansInput['rowGeometry'],
     metrics: RailMetrics,
 ): ContentSpan[] => {
     const located: ContentSpan[] = [];
-    // The list can hold stale positions past the window it is updating, so a
-    // row may report a top above the row before it. Positions never go back:
-    // the hit test and the frame mapping search them in order.
     let floor = 0;
     let index = 0;
     while (index < spans.length) {
@@ -147,10 +115,6 @@ const resolveContentSpans = (
     return located;
 };
 
-/**
- * Lays spans down the rail at `scale` rail px per content px, cutting every
- * empty stretch longer than `gapMax` down to it. Tops only grow.
- */
 const stackSpans = (located: readonly ContentSpan[], contentHeight: number, scale: number, gapMax: number) => {
     const tops: number[] = [];
     const anchors: Anchor[] = [{ content: 0, rail: 0 }];
@@ -172,11 +136,6 @@ const stackSpans = (located: readonly ContentSpan[], contentHeight: number, scal
     return { tops, anchors, total: Math.max(end, paintedEnd) };
 };
 
-/**
- * A span that runs into the next span of its lane gives up length to end
- * where that one starts, by at most OVERLAP_SHRINK_MAX and never below its
- * width. Positions stay put; only the overlap that is left still overlaps.
- */
 const shrinkLaneOverlaps = (placed: PlacedRailSpan[], metrics: RailMetrics): void => {
     const lastInLane: Array<PlacedRailSpan | undefined> = [];
     for (const entry of placed) {
@@ -209,25 +168,12 @@ const interpolate = (anchors: readonly Anchor[]) => (contentY: number): number =
     return span > 0 ? from.rail + ((contentY - from.content) / span) * (to.rail - from.rail) : from.rail;
 };
 
-/**
- * Maps every span onto the rail. Spans start on the content-to-rail scale of
- * a minimap; long empty stretches (a long answer, the tail spacer) are cut
- * short and the scale grows until the spans fill the rail again, up to 1:1.
- * A short session that cannot fill the rail leaves its end empty. The cut
- * keeps a short gap, so a long stretch still reads as a break.
- * The viewport frame maps through the same anchors, so spans and frame line
- * up. Painted length never moves a span: overlapping neighbours paint in
- * transcript order, later on top.
- */
 export const layoutRailSpans = ({ spans, rowGeometry, contentHeight, railHeight, metrics }: LayoutRailSpansInput): RailLayout => {
     if (contentHeight <= 0 || railHeight <= 0) return EMPTY_LAYOUT;
     const located = resolveContentSpans(spans, rowGeometry, metrics);
     const total = (scale: number) => stackSpans(located, contentHeight, scale, metrics.gapMax).total;
     const baseScale = railHeight / contentHeight;
     const maxScale = Math.max(baseScale, 1);
-    // The total grows with the scale until every long stretch is cut, then
-    // stays put. Take the smallest scale that fills the rail as far as the
-    // spans can, so stretches are cut only as much as filling needs.
     const target = Math.min(railHeight, total(maxScale)) - FILL_TOLERANCE_PX;
     let scale = baseScale;
     if (total(baseScale) < target) {
@@ -242,9 +188,6 @@ export const layoutRailSpans = ({ spans, rowGeometry, contentHeight, railHeight,
     }
     const { tops, anchors } = stackSpans(located, contentHeight, scale, metrics.gapMax);
     const placed = located.map((entry, index) => {
-        // Clamped against a fixed bound so tops stay in transcript order
-        // (`findRailSpanAt` relies on it); a span at the very end is
-        // shortened instead of pushed up.
         const top = Math.max(0, Math.min(tops[index], railHeight - metrics.minLength));
         return {
             span: entry.span,
@@ -257,20 +200,12 @@ export const layoutRailSpans = ({ spans, rowGeometry, contentHeight, railHeight,
     return { placed, toRail: interpolate(anchors) };
 };
 
-/**
- * The span a pointer at rail `y` over lane `pointerLane` reaches: the one
- * with the smallest distance within reach, where every lane between the
- * pointer and the span adds `lanePenalty`. The later span wins a tie (it
- * paints on top). -1 when none is in reach.
- */
 export const findRailSpanAt = (
     placed: readonly PlacedRailSpan[],
     y: number,
     pointerLane: RailLane,
     metrics: RailMetrics,
 ): number => {
-    // Tops are in transcript order, so they only grow; start at the first
-    // span whose longest possible extent could reach `y`.
     const from = y - metrics.maxLength - metrics.hitReach;
     let low = 0;
     let high = placed.length;

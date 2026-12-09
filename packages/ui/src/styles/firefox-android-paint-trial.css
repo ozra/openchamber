@@ -1,0 +1,39 @@
+/* OCH-066: temporary Firefox Android paint trial. The document marker also
+   reaches menus portaled outside the mobile shell. */
+:root[data-firefox-android-paint-trial] :is(
+  .oc-mobile-header,
+  .oc-glass-popover,
+  .chat-scroll [data-streamdown="code-block-actions"]
+) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-firefox-android-paint-trial] .oc-mobile-header {
+  background-color: var(--background);
+}
+
+:root[data-firefox-android-paint-trial] .chat-scroll [data-streamdown="code-block-actions"] {
+  background-color: var(--sidebar);
+}
+
+:root[data-firefox-android-paint-trial] .oc-glass-popover {
+  background-color: var(--oc-glass-color);
+}
+
+:root[data-firefox-android-paint-trial] :is(.oc-glass-popover, .oc-glass-floating.oc-composer-sheen) {
+  box-shadow: none;
+}
+
+/* Keep the edge where an opaque surface meets a similar background. */
+:root[data-firefox-android-paint-trial] :is(.oc-glass-popover, .oc-glass-floating.oc-composer-sheen):not(:focus-visible) {
+  outline: 0.5px solid var(--oc-elevation-ring);
+}
+
+:root[data-firefox-android-paint-trial][data-glass-redraw-guard] body::before {
+  content: none;
+}
+
+:root[data-firefox-android-paint-trial] .oc-sidebar-scroller ~ .scroll-fade-band {
+  display: none;
+}

@@ -1,17 +1,7 @@
-/**
- * Microphone capture for dictation.
- *
- * Captures mono audio via getUserMedia, taps it with a ScriptProcessorNode
- * (universally supported, including iOS WKWebView), resamples Float32 to
- * 16 kHz PCM16LE, and emits ~1-second base64 chunks plus a normalized RMS
- * level for the waveform.
- *
- * The level is delivered by subscription rather than React state: it updates
- * on every audio callback (~12 Hz), and routing that through state re-rendered
- * the whole dictation overlay at the same rate.
- */
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+
+import { afterDelay } from '@/lib/timing/afterDelay';
 
 export interface DictationAudioSourceConfig {
     onPcmSegment: (base64Pcm: string) => void;
@@ -21,14 +11,14 @@ export interface DictationAudioSourceConfig {
 export type DictationLevelListener = (level: number) => void;
 
 export interface DictationAudioSource {
-    start: () => Promise<void>;
+    start: () => Promise<boolean>;
     stop: () => Promise<void>;
-    /** Subscribe to the normalized (0..1) mic level. Returns an unsubscribe. */
     subscribeLevel: (listener: DictationLevelListener) => () => void;
 }
 
 const OUTPUT_RATE = 16000;
-const CHUNK_SAMPLES = OUTPUT_RATE; // ~1s per chunk
+const CHUNK_SAMPLES = OUTPUT_RATE;
+const FIRST_SAMPLES_TIMEOUT_MS = 10000;
 
 const getAudioContextCtor = (): typeof AudioContext | null => {
     if (typeof window === 'undefined') {
@@ -122,6 +112,16 @@ const safeDisconnect = (node: AudioNode | null): void => {
     }
 };
 
+const stopTracks = (stream: MediaStream | null): void => {
+    stream?.getTracks().forEach((track) => {
+        try {
+            track.stop();
+        } catch {
+            // no-op
+        }
+    });
+};
+
 export const isDictationCaptureSupported = (): boolean => {
     if (typeof navigator === 'undefined' || typeof window === 'undefined') {
         return false;
@@ -154,9 +154,12 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
     }, [config.onPcmSegment, config.onError]);
 
     const graphRef = useRef<CaptureGraph>(emptyGraph());
-    const startPromiseRef = useRef<Promise<void> | null>(null);
 
-    const beginCapture = useCallback(async (): Promise<void> => {
+    const start = useCallback(async (): Promise<boolean> => {
+        if (graphRef.current.started || graphRef.current.context) {
+            return false;
+        }
+
         if (
             typeof navigator === 'undefined' ||
             !navigator.mediaDevices ||
@@ -170,32 +173,24 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
             throw new Error('AudioContext unavailable');
         }
 
-        // Construct/resume inside the user's gesture, before permission waits.
-        // Publish ownership before either await so Cancel can retire this start.
-        const graph = emptyGraph();
         const context = new AudioContextCtor();
+        const graph = emptyGraph();
         graph.context = context;
         graphRef.current = graph;
-        const resumed = (async () => {
-            try {
-                await context.resume();
-                return null;
-            } catch (error) {
-                return error instanceof Error ? error : new Error(String(error));
-            }
-        })();
         let captureReady = () => {};
         const firstSamples = new Promise<void>((resolve) => {
             captureReady = resolve;
         });
         const cancelled = new Promise<never>((_resolve, reject) => {
-            graph.cancelStart = (reason) => reject(reason || new Error('Dictation capture cancelled'));
+            graph.cancelStart = (reason) => reject(reason ?? new Error('Dictation capture cancelled'));
         });
-        void resumed.then((error) => { if (error) graph.cancelStart?.(error); });
-        // Permission can outlive cancellation; keep the rejection observed.
         void cancelled.catch(() => undefined);
         try {
-            const stream = await Promise.race([navigator.mediaDevices.getUserMedia({
+            const resumed = context.resume().then(
+                () => null,
+                (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+            );
+            const acquired = navigator.mediaDevices.getUserMedia({
                 audio: {
                     channelCount: 1,
                     noiseSuppression: true,
@@ -203,32 +198,39 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
                     autoGainControl: true,
                 },
             }).then((stream) => {
+                graph.stream = stream;
                 if (graphRef.current !== graph) {
-                    stream.getTracks().forEach((track) => track.stop());
-                    throw new Error('Dictation capture cancelled');
+                    stopTracks(stream);
                 }
                 return stream;
-            }), cancelled]);
-
+            });
+            const [stream, resumeError] = await Promise.race([Promise.all([acquired, resumed]), cancelled]);
             if (graphRef.current !== graph) {
-                stream.getTracks().forEach((track) => track.stop());
-                throw new Error('Dictation capture cancelled');
+                stopTracks(stream);
+                return false;
             }
-            graph.stream = stream;
+            if (resumeError) {
+                throw resumeError;
+            }
 
             const source = context.createMediaStreamSource(stream);
             const processor = context.createScriptProcessor(4096, 1, 1);
             const gain = context.createGain();
             gain.gain.value = 0;
 
-            Object.assign(graph, { source, processor, gain, started: true });
+            graph.source = source;
+            graph.processor = processor;
+            graph.gain = gain;
+            graph.started = true;
 
             processor.onaudioprocess = (event) => {
-                if (graphRef.current !== graph || !graph.started) {
+                if (!graph.started) {
                     return;
                 }
                 const input = event.inputBuffer.getChannelData(0);
-                if (input.length === 0 || context.state !== 'running') return;
+                if (input.length === 0 || context.state !== 'running') {
+                    return;
+                }
 
                 let sumSquares = 0;
                 for (let i = 0; i < input.length; i++) {
@@ -245,7 +247,6 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
                     graph.pending = graph.pending.slice(CHUNK_SAMPLES);
                     onPcmSegmentRef.current(int16ToBase64(chunk));
                 }
-                // Keep the first samples before announcing capture readiness.
                 if (stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)) {
                     captureReady();
                 }
@@ -254,56 +255,38 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
             source.connect(processor);
             processor.connect(gain);
             gain.connect(context.destination);
-            const resumeError = await Promise.race([resumed, cancelled]);
-            if (resumeError) throw resumeError;
-            if (context.state !== 'running') throw new Error('Microphone audio context is not running');
-            // A running context with a connected graph can still take a callback
-            // to become usable on Firefox. Do not invite speech before that.
-            const timeout = setTimeout(() => graph.cancelStart?.(new Error('Microphone did not deliver audio samples')), 10000);
+            if (context.state !== 'running') {
+                throw new Error('Microphone audio context is not running');
+            }
+            const cancelFirstSamplesDeadline = afterDelay(FIRST_SAMPLES_TIMEOUT_MS, () => {
+                graph.cancelStart?.(new Error('Microphone did not deliver audio samples'));
+            });
             try {
                 await Promise.race([firstSamples, cancelled]);
             } finally {
-                clearTimeout(timeout);
+                cancelFirstSamplesDeadline();
             }
-            if (graphRef.current !== graph) throw new Error('Dictation capture cancelled');
             graph.cancelStart = undefined;
+            return graphRef.current === graph;
         } catch (error) {
             graph.started = false;
+            graph.cancelStart = undefined;
+            if (graphRef.current !== graph) {
+                return false;
+            }
             safeDisconnect(graph.processor);
             safeDisconnect(graph.source);
             safeDisconnect(graph.gain);
-            graph.stream?.getTracks().forEach((track) => {
-                try {
-                    track.stop();
-                } catch {
-                    // no-op
-                }
-            });
-            try {
-                await context.close();
-            } catch {
-                // no-op
-            }
-            if (graphRef.current === graph) graphRef.current = emptyGraph();
+            stopTracks(graph.stream);
+            graphRef.current = emptyGraph();
+            void context.close().catch(() => undefined);
             throw error instanceof Error ? error : new Error(String(error));
         }
     }, [emitLevel]);
 
-    const start = useCallback((): Promise<void> => {
-        if (startPromiseRef.current) return startPromiseRef.current;
-        if (graphRef.current.started) return Promise.resolve();
-        const pendingStart = beginCapture();
-        startPromiseRef.current = pendingStart;
-        void pendingStart.finally(() => {
-            if (startPromiseRef.current === pendingStart) startPromiseRef.current = null;
-        }).catch(() => undefined);
-        return pendingStart;
-    }, [beginCapture]);
-
     const stop = useCallback(async () => {
         const graph = graphRef.current;
         graphRef.current = emptyGraph();
-        startPromiseRef.current = null;
         graph.cancelStart?.();
         graph.started = false;
         emitLevel(0);
@@ -318,15 +301,7 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
         safeDisconnect(graph.processor);
         safeDisconnect(graph.source);
         safeDisconnect(graph.gain);
-        if (graph.stream) {
-            graph.stream.getTracks().forEach((track) => {
-                try {
-                    track.stop();
-                } catch {
-                    // no-op
-                }
-            });
-        }
+        stopTracks(graph.stream);
         const pending = graph.pending;
         graph.pending = new Int16Array(0);
         if (pending.length > 0) {
@@ -334,13 +309,8 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
         }
 
         if (graph.context) {
-            try {
-                await graph.context.close();
-            } catch {
-                // no-op
-            }
+            void graph.context.close().catch(() => undefined);
         }
-
     }, [emitLevel]);
 
     useEffect(() => {
@@ -353,7 +323,15 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
 
     return useMemo(
         () => ({
-            start,
+            start: async () => {
+                try {
+                    return await start();
+                } catch (err) {
+                    const normalized = err instanceof Error ? err : new Error(String(err));
+                    onErrorRef.current?.(normalized);
+                    throw normalized;
+                }
+            },
             stop,
             subscribeLevel,
         }),

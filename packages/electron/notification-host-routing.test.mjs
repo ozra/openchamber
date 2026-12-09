@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { resolveForwardedNotificationRuntimeKey, resolveHostEntryForRuntimeKey, stampForwardedNotification } from './notification-host-routing.mjs';
+import { findReusableHostWindowIndex, readTrackerItemTarget, resolveForwardedNotificationRuntimeKey, resolveHostEntryForRuntimeKey, resolveSenderHostId, resolveWindowHostId, runtimeKeyForDeepLinkHost, stampForwardedNotification, windowRouteEvent, withWindowRoute } from './notification-host-routing.mjs';
 
 test('local runtime key resolves to a local host entry', () => {
   assert.deepEqual(resolveHostEntryForRuntimeKey('local', {
@@ -55,12 +55,126 @@ test('runtime keys are trimmed before resolution', () => {
   }), { id: 'local', url: 'http://127.0.0.1:3912', clientToken: '', requestHeaders: {} });
 });
 
+const reuseDeps = {
+  hosts: [
+    { id: 'host-a', url: 'https://a.example.com' },
+    { id: 'host-b', url: 'https://b.example.com', apiUrl: 'https://api.b.example.com' },
+  ],
+  localUrl: 'http://127.0.0.1:3912',
+  localClientToken: 'tok',
+};
+
+test('reuse finds the window whose renderer reports the host', () => {
+  assert.equal(findReusableHostWindowIndex(
+    [{ runtimeKey: 'host:host-b', hostWindowId: null }],
+    'host-b',
+    reuseDeps,
+  ), 0);
+  assert.equal(findReusableHostWindowIndex(
+    [{ runtimeKey: 'host:host-b', hostWindowId: null }],
+    'host-a',
+    reuseDeps,
+  ), -1);
+});
+
+test('a reported key wins over the window creation tag', () => {
+  const switched = [{ runtimeKey: 'host:host-b', hostWindowId: 'host-a' }];
+  assert.equal(findReusableHostWindowIndex(switched, 'host-b', reuseDeps), 0);
+  assert.equal(findReusableHostWindowIndex(switched, 'host-a', reuseDeps), -1);
+});
+
+test('a window that has not reported yet is reused by its creation tag', () => {
+  assert.equal(findReusableHostWindowIndex(
+    [{ runtimeKey: '', hostWindowId: 'host-a' }],
+    'host-a',
+    reuseDeps,
+  ), 0);
+  // A booting window is still preferred over nothing when no ready window exists.
+  assert.equal(findReusableHostWindowIndex(
+    [{ runtimeKey: 'host:host-b', hostWindowId: null }, { runtimeKey: '', hostWindowId: 'host-a' }],
+    'host-a',
+    reuseDeps,
+  ), 1);
+});
+
+test('a reported key that resolves to no host does not fall back to the tag', () => {
+  assert.equal(findReusableHostWindowIndex(
+    [{ runtimeKey: 'url:https://gone.example', hostWindowId: 'host-a' }],
+    'host-a',
+    reuseDeps,
+  ), -1);
+});
+
+test('a url runtime key is reused for the host it belongs to', () => {
+  assert.equal(findReusableHostWindowIndex(
+    [{ runtimeKey: 'url:https://api.b.example.com', hostWindowId: null }],
+    'host-b',
+    reuseDeps,
+  ), 0);
+});
+
+test('the local runtime key is reused for the local host', () => {
+  assert.equal(findReusableHostWindowIndex(
+    [{ runtimeKey: 'local', hostWindowId: null }],
+    'local',
+    reuseDeps,
+  ), 0);
+  assert.equal(findReusableHostWindowIndex(
+    [{ runtimeKey: 'local', hostWindowId: null }],
+    'local',
+    { hosts: [], localUrl: null, localClientToken: '' },
+  ), -1);
+});
+
+test('destroyed windows are skipped and a ready match beats a booting one', () => {
+  assert.equal(findReusableHostWindowIndex(
+    [null, { runtimeKey: 'host:host-a', hostWindowId: null }],
+    'host-a',
+    reuseDeps,
+  ), 1);
+  assert.equal(findReusableHostWindowIndex(
+    [{ runtimeKey: '', hostWindowId: 'host-a' }, { runtimeKey: 'host:host-a', hostWindowId: 'host-b' }],
+    'host-a',
+    reuseDeps,
+  ), 1);
+});
+
 test('host windows forward their own host id regardless of the renderer key', () => {
   assert.equal(resolveForwardedNotificationRuntimeKey({ runtimeKey: 'url:https://b.example.com', hostWindowId: 'host-b' }), 'host:host-b');
   assert.equal(resolveForwardedNotificationRuntimeKey({ runtimeKey: 'host:stale', hostWindowId: 'host-b' }), 'host:host-b');
   assert.equal(resolveForwardedNotificationRuntimeKey({ runtimeKey: 'local', hostWindowId: 'host-b' }), 'host:host-b');
   assert.equal(resolveForwardedNotificationRuntimeKey({ runtimeKey: '', hostWindowId: 'host-b' }), 'host:host-b');
   assert.equal(resolveForwardedNotificationRuntimeKey({ runtimeKey: undefined, hostWindowId: ' host-b ' }), 'host:host-b');
+});
+
+test('a window tagged for the local instance forwards the local key', () => {
+  assert.equal(resolveForwardedNotificationRuntimeKey({ runtimeKey: 'host:x', hostWindowId: 'local' }), 'local');
+});
+
+test('the sender host is the runtime the window reports, not its creation tag', () => {
+  // Opened for host-a, switched in place to Local: its notifications are Local.
+  assert.equal(resolveSenderHostId({ runtimeKey: 'local', hostWindowId: 'host-a' }, reuseDeps), 'local');
+  assert.equal(resolveSenderHostId({ runtimeKey: 'host:host-b', hostWindowId: 'host-a' }, reuseDeps), 'host-b');
+  assert.equal(resolveSenderHostId({ runtimeKey: 'url:https://api.b.example.com', hostWindowId: null }, reuseDeps), 'host-b');
+  const stamped = stampForwardedNotification(
+    { payload: { sessionId: 'ses_x', runtimeKey: 'local' } },
+    resolveSenderHostId({ runtimeKey: 'local', hostWindowId: 'host-a' }, reuseDeps),
+  );
+  assert.equal(stamped.runtimeKey, 'local');
+});
+
+test('the sender host falls back to the creation tag only before the window reports', () => {
+  assert.equal(resolveSenderHostId({ runtimeKey: '', hostWindowId: 'host-a' }, reuseDeps), 'host-a');
+  assert.equal(resolveSenderHostId({ runtimeKey: null, hostWindowId: null }, reuseDeps), null);
+  // A reported key that names no saved host leaves the renderer key in charge.
+  assert.equal(resolveSenderHostId({ runtimeKey: 'url:https://gone.example', hostWindowId: 'host-a' }, reuseDeps), null);
+});
+
+test('a window resolves to the host it reports, and a closed or missing window to none', () => {
+  const window = (destroyed) => ({ __ocRuntimeKey: 'host:host-b', __ocHostWindowId: 'host-a', isDestroyed: () => destroyed });
+  assert.equal(resolveWindowHostId(window(false), reuseDeps), 'host-b');
+  assert.equal(resolveWindowHostId(window(true), reuseDeps), null);
+  assert.equal(resolveWindowHostId(null, reuseDeps), null);
 });
 
 test('untagged windows keep the renderer-provided runtime key', () => {
@@ -110,7 +224,48 @@ test('a forwarded payload from an untagged window keeps the renderer key', () =>
   assert.equal(stamped.payload, undefined);
 });
 
+test('a deep link host id resolves like a notification runtime key', () => {
+  const deps = {
+    hosts: [{ id: 'host-a', url: 'https://a.example.com' }],
+    localUrl: 'http://127.0.0.1:3912',
+    localClientToken: '',
+  };
+  assert.equal(runtimeKeyForDeepLinkHost(' host-a '), 'host:host-a');
+  assert.equal(resolveHostEntryForRuntimeKey(runtimeKeyForDeepLinkHost('host-a'), deps), deps.hosts[0]);
+  assert.equal(resolveHostEntryForRuntimeKey(runtimeKeyForDeepLinkHost('local'), deps)?.id, 'local');
+  assert.equal(resolveHostEntryForRuntimeKey(runtimeKeyForDeepLinkHost('missing'), deps), null);
+  // A crafted id stays a host id and cannot select a host by URL.
+  assert.equal(runtimeKeyForDeepLinkHost('url:https://a.example.com'), 'host:url:https://a.example.com');
+  assert.equal(runtimeKeyForDeepLinkHost(''), '');
+  assert.equal(runtimeKeyForDeepLinkHost(null), '');
+});
+
 test('a flat forwarded payload is stamped the same way', () => {
   const stamped = stampForwardedNotification({ title: 't', runtimeKey: 'host:x' }, null);
   assert.equal(stamped.runtimeKey, 'host:x');
+});
+
+test('a forwarded pull request notification keeps the address and folder its click opens', () => {
+  const stamped = stampForwardedNotification({ payload: {
+    title: 'Merged', kind: 'pull-request', itemUrl: 'https://github.com/acme/app/pull/7', directory: '/work/app',
+  } }, 'h1');
+  assert.deepEqual(readTrackerItemTarget(stamped), {
+    url: 'https://github.com/acme/app/pull/7', directory: '/work/app', runtimeKey: 'host:h1',
+  });
+});
+
+test('a click target is only a plain web address', () => {
+  for (const itemUrl of ['javascript:alert(1)', 'file:///etc/passwd', 'openchamber://session/x', 'https://user:pass@github.com/a/b/pull/1', 'not a url', '', undefined]) {
+    assert.equal(readTrackerItemTarget({ itemUrl, directory: '/work/app' }), null, String(itemUrl));
+  }
+});
+
+test('a host window opens a session or a tracker item through its route', () => {
+  assert.equal(withWindowRoute('http://127.0.0.1:3000/', { sessionId: 'ses_a', messageId: 'msg_1' }), 'http://127.0.0.1:3000/?session=ses_a&message=msg_1');
+  const opened = new URL(withWindowRoute('openchamber-ui://app/index.html', { trackerItem: { url: 'https://github.com/acme/app/pull/7', directory: '/work/app' } }));
+  assert.equal(opened.searchParams.get('item'), 'https://github.com/acme/app/pull/7');
+  assert.equal(opened.searchParams.get('itemDir'), '/work/app');
+  assert.equal(opened.searchParams.has('session'), false);
+  assert.deepEqual(windowRouteEvent({ trackerItem: { url: 'https://github.com/acme/app/pull/7' } }), ['openchamber:open-tracker-item', { url: 'https://github.com/acme/app/pull/7' }]);
+  assert.deepEqual(windowRouteEvent({ sessionId: 'ses_a' }), ['openchamber:open-session', { sessionId: 'ses_a' }]);
 });

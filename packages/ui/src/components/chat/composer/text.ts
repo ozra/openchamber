@@ -1,19 +1,6 @@
-/**
- * Text-splicing rules for the composer.
- *
- * Everything that inserts into the prompt — dictation, preset chips, pasted
- * images, dropped files, revert-to-message — has to decide how the new text
- * meets the text already there. These are those decisions, kept together and
- * away from the component so they can be reasoned about (and tested) as plain
- * string functions.
- */
 
-/**
- * Append `next` as its own block, separated by a blank line, and leave a blank
- * line after it so the user's caret starts on a fresh paragraph. Used when the
- * inserted text is a self-contained chunk (a reverted message, a quoted
- * excerpt) rather than a continuation of the sentence.
- */
+import { isFenceClose, matchFenceOpen } from '../composerHighlight';
+
 export function appendWithLineBreaks(base: string, next: string): string {
     const separator = !base
         ? ''
@@ -32,11 +19,6 @@ export function appendWithLineBreaks(base: string, next: string): string {
     return `${base}${separator}${nextWithTrailingBreaks}`;
 }
 
-/**
- * Append `next` to the end of the current sentence, with exactly one space
- * between them and a trailing space so the user can keep typing. Used for
- * dictation and for file mentions added from a drop.
- */
 export function appendInlineText(base: string, next: string): string {
     const nextTrimmed = next.trim();
     if (!nextTrimmed) {
@@ -49,12 +31,49 @@ export function appendInlineText(base: string, next: string): string {
     return `${base}${separator}${nextTrimmed} `;
 }
 
-/**
- * Pad an insertion so it does not fuse with its neighbours, without adding
- * space where the surrounding punctuation already reads correctly: no space
- * after an opening bracket, none before a closing one or before sentence
- * punctuation.
- */
+export function withLeadingSlashCommand(base: string, name: string): string {
+    const draft = base.trimStart();
+    const command = `/${name}`;
+    if (draft === command) return `${command} `;
+    if (draft.startsWith(command) && /\s/.test(draft[command.length] ?? '')) return base;
+    return `${command} ${draft}`;
+}
+
+export interface SelectionSides {
+    before: string;
+    after: string;
+}
+
+export interface InlineInsertion {
+    text: string;
+    caret: number;
+}
+
+export function splitAtSelection(base: string, start: number, end: number): SelectionSides {
+    const from = Math.max(0, Math.min(start, end, base.length));
+    const to = Math.max(from, Math.min(Math.max(start, end), base.length));
+    return { before: base.slice(0, from), after: base.slice(to) };
+}
+
+export function insertInlineTextAt(
+    base: string,
+    start: number,
+    end: number,
+    next: string,
+): InlineInsertion {
+    const { before, after } = splitAtSelection(base, start, end);
+    const nextTrimmed = next.trim();
+    if (!nextTrimmed) {
+        return { text: base, caret: base.length - after.length };
+    }
+    if (!after) {
+        const text = appendInlineText(before, nextTrimmed);
+        return { text, caret: text.length };
+    }
+    const insert = withInlineInsertionBoundaries(nextTrimmed, before, after);
+    return { text: `${before}${insert}${after}`, caret: before.length + insert.length };
+}
+
 export function withInlineInsertionBoundaries(
     content: string,
     before: string,
@@ -76,10 +95,6 @@ export function withInlineInsertionBoundaries(
     return `${needsLeadingSpace ? ' ' : ''}${content}${needsTrailingSpace ? ' ' : ''}`;
 }
 
-/**
- * Pasting an image alongside text: the citation goes after whatever text came
- * with it, separated by a space.
- */
 export function buildImagePasteInsertion(pastedText: string, citationText: string): string {
     if (!pastedText) {
         return citationText;
@@ -87,17 +102,8 @@ export function buildImagePasteInsertion(pastedText: string, citationText: strin
     return `${pastedText}${/\s$/.test(pastedText) ? '' : ' '}${citationText}`;
 }
 
-/**
- * A single-line URL pasted over a selection becomes a markdown link rather
- * than replacing the selected text.
- */
 const PASTE_LINK_URL_PATTERN = /^(https?:\/\/|mailto:)\S+$/i;
 
-/**
- * Whether a pasted URL should wrap the selection as `[selected](url)`. A URL
- * containing whitespace is not one, and text that already looks like a link
- * is left alone rather than nested.
- */
 export function shouldWrapSelectionAsLink(url: string, selected: string): boolean {
     return PASTE_LINK_URL_PATTERN.test(url)
         && !/\s/.test(url)
@@ -117,11 +123,6 @@ const MARKDOWN_WRAP_PAIRS: Record<string, [string, string]> = {
     "'": ["'", "'"],
 };
 
-/**
- * Markdown source-mode conveniences handled before CodeMirror inserts a key.
- * The returned text change and selection belong to one editor transaction so
- * the caret cannot be applied against the previous document.
- */
 export function getMarkdownAutoPairEdit(
     value: string,
     key: string,
@@ -161,4 +162,72 @@ export function getMarkdownAutoPairEdit(
     }
 
     return null;
+}
+
+const ORDERED_LIST_MARKER = /^([ \t]*)(\d+)([.)])(?:[ \t]+(.*))?$/;
+
+function isInsideFencedCode(value: string, lineStart: number): boolean {
+    let openMarker: string | null = null;
+    for (const line of value.slice(0, lineStart).split('\n')) {
+        if (openMarker !== null) {
+            if (isFenceClose(line, openMarker)) {
+                openMarker = null;
+            }
+            continue;
+        }
+        openMarker = matchFenceOpen(line)?.marker ?? null;
+    }
+    return openMarker !== null;
+}
+
+export function getOrderedListContinuationEdit(
+    value: string,
+    selectionStart: number,
+    selectionEnd: number,
+): {
+    from: number;
+    to: number;
+    insert: string;
+    selectionStart: number;
+    selectionEnd: number;
+} | null {
+    if (selectionStart !== selectionEnd) {
+        return null;
+    }
+
+    const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+    const lineBreak = value.indexOf('\n', selectionStart);
+    const lineEnd = lineBreak === -1 ? value.length : lineBreak;
+    if (selectionStart !== lineEnd) {
+        return null;
+    }
+
+    const match = ORDERED_LIST_MARKER.exec(value.slice(lineStart, lineEnd));
+    if (!match) {
+        return null;
+    }
+
+    const number = Number(match[2]);
+    if (!Number.isSafeInteger(number) || isInsideFencedCode(value, lineStart)) {
+        return null;
+    }
+
+    if (!match[4]) {
+        return {
+            from: lineStart,
+            to: lineEnd,
+            insert: '',
+            selectionStart: lineStart,
+            selectionEnd: lineStart,
+        };
+    }
+
+    const insert = `\n${match[1]}${number + 1}${match[3]} `;
+    return {
+        from: selectionStart,
+        to: selectionStart,
+        insert,
+        selectionStart: selectionStart + insert.length,
+        selectionEnd: selectionStart + insert.length,
+    };
 }

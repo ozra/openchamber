@@ -1,24 +1,25 @@
 import * as vscode from 'vscode';
 import { type OpenCodeManager } from './opencode';
 import { handleStandardGitBridgeMessage } from './bridge-git-runtime';
-import { handleSpecialGitBridgeMessage } from './bridge-git-special-runtime';
 import { handleSmallModelBridgeMessage, readOpenCodeSmallModelCatalog } from './bridge-small-model-runtime';
 import { handleFsBridgeMessage } from './bridge-fs-runtime';
 import { handleConfigBridgeMessage } from './bridge-config-runtime';
+import { handleMcpSkillsBridgeMessage } from './bridge-mcp-skills-runtime';
 import { handleSystemBridgeMessage } from './bridge-system-runtime';
 import { handleProxyBridgeMessage } from './bridge-proxy-runtime';
 import { waitForWorktreeRemoval } from './gitService';
 import { handlePermissionAutoAcceptBridgeMessage } from './bridge-permission-auto-accept-runtime';
-import { createProjectSetupStore, handleProjectSetupBridgeMessage } from './bridge-project-setup-runtime';
+import { handleProjectSetupBridgeMessage } from './bridge-project-setup-runtime';
 import { createSessionStateStore, getOpenChamberDataDir } from './openchamberSessionState';
+import { openCodeTrust } from './opencodeTrust';
 import {
   fetchOpenCodeSkillsFromApi,
+  loadSkillBody,
   persistSettings,
   readSettings,
-  readMagicPromptOverrides,
-  saveMagicPromptOverride,
-  resetMagicPromptOverride,
-  resetAllMagicPromptOverrides,
+  withSetAsideSettingsFiles,
+  magicPrompts,
+  projectSetupStore,
 } from './bridge-settings-runtime';
 import { execGit } from './bridge-git-process-runtime';
 import {
@@ -52,6 +53,8 @@ export interface BridgeResponse {
   data?: unknown;
   error?: string;
   code?: string;
+  status?: number;
+  directory?: string;
 }
 
 export interface BridgeContext {
@@ -60,7 +63,6 @@ export interface BridgeContext {
 }
 
 const CLIENT_RELOAD_DELAY_MS = 800;
-const projectSetupStore = createProjectSetupStore();
 const sessionStateStore = createSessionStateStore({ dataDir: getOpenChamberDataDir() });
 
 const UPDATE_CHECK_URL = process.env.OPENCHAMBER_UPDATE_API_URL || 'https://api.openchamber.dev/v1/update/check';
@@ -86,20 +88,16 @@ export async function handleBridgeMessage(message: BridgeRequest, ctx?: BridgeCo
     if (standardGitResponse) {
       return standardGitResponse;
     }
-    const specialGitResponse = await handleSpecialGitBridgeMessage(
-      { id, type, payload },
-      ctx,
-      { readSettings, execGit, readPromptOverrides: () => readMagicPromptOverrides().overrides }
-    );
-    if (specialGitResponse) {
-      return specialGitResponse;
-    }
     const smallModelResponse = await handleSmallModelBridgeMessage(
       { id, type, payload },
-      (directory) => readOpenCodeSmallModelCatalog(ctx?.manager, directory),
+      (directory) => readOpenCodeSmallModelCatalog(ctx?.manager, directory, openCodeTrust),
     );
     if (smallModelResponse) {
       return smallModelResponse;
+    }
+    const mcpSkillsResponse = await handleMcpSkillsBridgeMessage({ id, type, payload }, ctx);
+    if (mcpSkillsResponse) {
+      return mcpSkillsResponse;
     }
     const projectSetupResponse = await handleProjectSetupBridgeMessage({ id, type, payload }, projectSetupStore);
     if (projectSetupResponse) {
@@ -127,16 +125,14 @@ export async function handleBridgeMessage(message: BridgeRequest, ctx?: BridgeCo
       {
         readSettings,
         persistSettings,
-        readMagicPromptOverrides,
-        saveMagicPromptOverride,
-        resetMagicPromptOverride,
-        resetAllMagicPromptOverrides,
+        handleMagicPromptRequest: magicPrompts.handle,
         fetchOpenCodeSkillsFromApi,
+        loadSkillBody,
         clientReloadDelayMs: CLIENT_RELOAD_DELAY_MS,
       },
     );
     if (configResponse) {
-      return configResponse;
+      return type === 'api:config/settings:get' ? withSetAsideSettingsFiles(configResponse) : configResponse;
     }
     const systemResponse = await handleSystemBridgeMessage(
       { id, type, payload },
@@ -159,6 +155,7 @@ export async function handleBridgeMessage(message: BridgeRequest, ctx?: BridgeCo
         tryHandleLocalFsProxy,
         waitForWorktreeRemoval,
         sessionState: sessionStateStore,
+        openCodeTrust,
         buildUnavailableApiResponse,
         sanitizeForwardHeaders,
         collectHeaders,

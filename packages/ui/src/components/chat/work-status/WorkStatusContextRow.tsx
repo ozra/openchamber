@@ -2,7 +2,7 @@ import React from 'react';
 import { useI18n } from '@/lib/i18n';
 import { resolveUsageTone } from '@/lib/quota';
 import { computeContextUsage } from './contextUsage';
-import { WorkStatusMeter, WorkStatusRow, WorkStatusValue } from './WorkStatusPrimitives';
+import { WorkStatusMeter, WorkStatusNote, WorkStatusRow, WorkStatusValue } from './WorkStatusPrimitives';
 
 const compactTokens = (tokens: number) => `${Math.round(tokens / 1_000)}k`;
 
@@ -18,7 +18,7 @@ export const WorkStatusContextRow: React.FC<{
   const percent = measured ? usage.percent : null;
   const tone = percent === null ? null : resolveUsageTone(Math.round(percent));
   const meterColor = tone === 'critical' ? 'var(--status-error)'
-    : tone === 'warn' ? 'var(--status-warning)' : 'var(--status-success)';
+    : tone === 'warn' ? 'var(--status-warning)' : 'var(--muted-foreground)';
   const reading = measured
     ? `${compactTokens(usage.totalTokens)} / ${compactTokens(usage.limit)} (${Math.round(usage.percent)}%)`
     : '\u2014';
@@ -48,14 +48,12 @@ export const WorkStatusContextRow: React.FC<{
       />
       <WorkStatusMeter percent={percent ?? 0} color={meterColor} />
       {overLimit ? (
-        <p role="alert" className="mx-1 mb-1 text-[11px] font-semibold leading-4 text-[var(--status-error)]">
+        <p role="alert" className="mx-1 mb-1 text-[0.6875rem] font-semibold leading-4 text-[var(--status-error)]">
           {warning}
         </p>
       ) : null}
       {usage.state === 'compacted' ? (
-        <p className="mx-1 mb-1 text-[11px] leading-4 text-muted-foreground">
-          {t('contextUsage.compacted.description')}
-        </p>
+        <WorkStatusNote tooltip={t('contextUsage.compacted.description')}>{t('contextUsage.compacted.short')}</WorkStatusNote>
       ) : null}
     </>
   );

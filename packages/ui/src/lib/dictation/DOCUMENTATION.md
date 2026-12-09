@@ -1,60 +1,29 @@
-# Dictation capture and streaming
+# Dictation capture and transport
 
 ## Ownership
 
-This module captures PCM audio, connects through the shared runtime socket and
-sends ordered chunks. `hooks/useDictation.ts` owns recording and recovery state.
-The server owns provider-specific segmentation and transcription. Composer presentation lives in
-`components/dictation/ComposerDictation.tsx`.
+This module owns microphone capture, chunk conversion, ordered replay and the runtime-scoped dictation connection. The server owns recognition and optional correction.
 
 ## Invariants
 
-- Concurrent start requests share the pending start. Initial socket readiness
-  must not create a second stream while the original start awaits connection.
-- Audio remains buffered through failure and explicit retry. Successful insertion,
-  discard or cancellation clears it. Recovery lasts for the mounted recording.
-- A disconnect wakes pending drain waits so confirmation can report failure.
-- The shared client owns active recordings by dictation ID. Every terminal path
-  releases only that ID, idempotently, before error listeners run. Cancellation,
-  repeated errors and late frames cannot release another recording or prevent
-  idle socket closure after all recordings finish.
-- Live text is a read-only overlay preview, including revisable native partials.
-  Only final acceptance or explicit salvage calls the transcript insertion
-  callback, once.
-- Web, desktop, hosted mobile and Capacitor use the shared runtime socket.
-  VS Code has no dictation backend and keeps its controls unavailable.
-- Starting ends only after microphone permission, successful context resume and
-  a nonempty callback from a live, unmuted track in the running audio graph. The
-  first callback's PCM is retained before start resolves. Timer and waveform
-  start after readiness.
-- Cancel/unmount retires pending permission and resume operations by graph
-  identity. A late permission stream is stopped; an obsolete start cannot
-  publish recording state or accept text after cancel.
-- Provider options are captured for the recording and retained through replay.
-  Native retry sends chunks at their audio duration with a 210-second upload
-  deadline. It does not burst the retained recording or retry automatically.
-- Final text is authoritative even when empty. Provisional salvage requires
-  acceptance. Inline notes/todo failures also retain recovery until an explicit
-  retry, insert or discard; they never auto-insert provisional text.
-
-## Decisions
-
-### Why previews replace cumulative text
-
-HTTP/local completed segments and native provisional revisions use the same
-read-only overlay. Replacing that text preserves draft edits and lets native
-corrections, finalization and replay use one eventual insertion path.
-
-### Why explicit recovery retains the whole recording
-
-The server cannot resume a lost session by acknowledgement. Retry replays the
-retained audio into a new stream. The preview remains separate from the draft,
-so replay never duplicates previously previewed text in the draft.
-
-### Why readiness waits for samples
-
-Permission and AudioContext startup can take seconds on Windows Firefox. A
-connected graph alone does not prove callbacks have begun. The Starting state
-waits for the first running callback, retains those samples and then invites
-speech. Audio before permission or microphone hardware availability cannot be
-recovered. Upstream connection waits buffer captured PCM locally.
+- PCM segments stay buffered until completion. For local and HTTP providers, reconnect resumes the same dictation and replays from the server's last acknowledged sequence; a fresh stream can replay from the first segment. A failed start retains segments for retry, and finish surfaces the failure.
+- Microphone level subscriptions bypass React state because audio-rate updates otherwise redraw the entire overlay. Capture emits mono 16 kHz PCM16LE chunks while preserving a separate live waveform signal.
+- Audio context creation and resume occur inside the starting gesture before permission resolves. A stopped pending start retires its graph immediately and releases a late stream; it reports no error to an owner that has already gone away.
+- Stopping flushes the tail and releases the microphone without awaiting slow context closure, allowing transcription and a new capture to proceed. Cleanup cannot leave a cancelled start pending until an error arrives.
+- WebSocket URLs resolve at connection time, and a runtime switch closes the socket and fails outstanding dictations, ending a recording as failed so its audio reaches the new host only through an explicit retry; a dial that was still opening at the switch is closed when it becomes ready, never installed. URL auth is minted before upgrade, inside the connect timeout, so a stalled token fetch cannot hold the reconnect budget open; a cold recognition engine has startup headroom, and readiness waits for the server's frame rather than socket open alone. Socket close supplies the useful failure reason, with an error fallback if close never arrives.
+- While recording or finishing, a dropped socket retries within a 15 s budget. Pending starts are sent on readiness, and the sender resends a pending finish only after the replay on that socket drained; a replay cut off by another drop leaves the finish to the resume on the next socket. A new microphone segment resumes only a stream the client still keeps alive, so the tail flushed after a failed or switched-away recording stays in the buffer. A dictation has at most one start in flight: a resume while the resent start waits for its ack joins it, because a second entry would replace the first and its timeout would later fail the recording.
+- An unsolicited stream error reaches the capture hook, which stops the microphone and moves a recording to failed with its audio and partial transcript kept for retry or salvage. When the budget runs out, every open dictation gets such an error, so a recording with nothing pending still ends. During a finish the finish itself reports the failure, once.
+- The sender never forgets a stream silently: `cancel` and `clearAll` tell the server, because a stream left open there keeps the speech model loaded. A finished stream is dropped when its text arrives; a failed one is cancelled at once, since a retry replays into a new stream. Stopping capture flushes the microphone tail, which opens a stream when none exists, so a cancel stops capture first and drops the stream after it.
+- `stream_released` during a recording keeps the microphone and the buffered audio; the next segment or the confirm opens a new id and replays from the first segment. The released id, then the new one from before its connection, stay active, so a runtime switch still fails the recording and its audio never reaches another host by itself; a reconnect alone does not reopen it, because that would reload the model for a silent microphone.
+- Cancel ends a dictation in the client even while the socket is down: its pending start and finish are dropped, so a reconnect neither resends them nor keeps dialing for it, and a start that answers after the cancel reports nothing.
+- Native streaming does not resume after a socket drop. Explicit retry keeps the
+  captured provider options and paces the retained audio at its original rate.
+- Starting waits for the first samples from a live, unmuted microphone in a
+  running graph. Firefox can report the graph running before it sends its first
+  audio callback. Capture retains those samples before showing recording and
+  fails if the graph never delivers them within the deadline.
+- A final response or terminal error releases only its own recording id. Error
+  listeners run after release because a listener can synchronously cancel or
+  start a replacement recording on the shared socket.
+- Cumulative previews, including revisable native text, never edit the draft.
+  The host inserts only a final result or explicitly accepted salvage text.

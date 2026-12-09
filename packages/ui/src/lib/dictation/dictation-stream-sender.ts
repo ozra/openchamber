@@ -1,27 +1,13 @@
-/**
- * Small, non-React state machine for dictation streaming.
- *
- * Responsibilities:
- * - Maintain an ordered buffer of base64 PCM segments
- * - Start/restart a dictation stream (dictationId)
- * - Send missing segments (seq) when connected
- * - Finish/cancel the stream
- *
- * Segments are retained until the dictation completes, which enables replay
- * after a connection drop (`resetStreamForReplay()` + `finish()`).
- */
 
 import type { DictationClient, DictationStartOptions } from './dictation-client';
 
 const MAX_CHUNKS_PER_FLUSH_TURN = 128;
+const NATIVE_UPLOAD_LIMIT_MS = 210000;
+const PCM_BYTES_PER_MS = 32;
 
 const PCM_DICTATION_FORMAT = 'audio/pcm;rate=16000;bits=16';
 
 const waitForNextFlushTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
-type StreamClient = Pick<DictationClient,
-    'isConnected' | 'startDictationStream' | 'sendDictationStreamChunk' |
-    'finishDictationStream' | 'cancelDictationStream' | 'subscribeConnectionStatus'>;
 
 const createDictationIdDefault = (): string => {
     const rand = Math.random().toString(36).slice(2, 10);
@@ -32,6 +18,11 @@ export interface DictationFinishResult {
     dictationId: string;
     text: string;
 }
+
+type StreamClient = Pick<DictationClient,
+    'isConnected' | 'startDictationStream' | 'sendDictationStreamChunk' | 'finishDictationStream'
+    | 'hasPendingFinish' | 'resendPendingFinish' | 'takeCompletedFinal' | 'cancelDictationStream'
+    | 'isStreamActive' | 'runtimeGeneration'>;
 
 export class DictationStreamSender {
     private readonly client: StreamClient;
@@ -45,9 +36,15 @@ export class DictationStreamSender {
     private streamReady = false;
     private flushTimer: ReturnType<typeof setTimeout> | null = null;
     private drainWaiters: Array<() => void> = [];
+    private completedText: string | null = null;
+    private reopenOnNextSegment = false;
+    private releases = 0;
+    private releasedFrom = 0;
 
     private startGeneration = 0;
     private startPromise: Promise<void> | null = null;
+    private resumePromise: Promise<void> | null = null;
+
     private startOptions: DictationStartOptions | null = null;
     private failure: Error | null = null;
     private nextSendAt = 0;
@@ -78,37 +75,76 @@ export class DictationStreamSender {
     }
 
     clearAll(): void {
+        this.cancel();
+        this.segments = [];
+        this.startOptions = null;
+    }
+
+    cancel(): void {
+        if (this.dictationId) {
+            this.client.cancelDictationStream(this.dictationId);
+        }
         this.clearScheduledFlush();
         this.dictationId = null;
         this.sendSeq = 0;
-        this.segments = [];
-        this.startOptions = null;
-        this.failure = null;
         this.streamReady = false;
-        this.nextSendAt = 0;
+        this.completedText = null;
         this.startPromise = null;
+        this.resumePromise = null;
+        this.reopenOnNextSegment = false;
+        this.failure = null;
+        this.nextSendAt = 0;
         this.startGeneration += 1;
         this.resolveDrainWaiters();
     }
 
-    resetStreamForReplay(): void {
-        this.clearScheduledFlush();
-        this.failure = null;
-        this.nextSendAt = 0;
-        this.dictationId = null;
-        this.sendSeq = 0;
+    fail(error: Error): void {
+        this.failure = error;
         this.streamReady = false;
-        this.startPromise = null;
-        this.startGeneration += 1;
+        this.clearScheduledFlush();
+        this.resolveDrainWaiters();
+    }
+
+    private resolveStartOptions(): DictationStartOptions {
+        this.startOptions ??= this.getStartOptions();
+        return this.startOptions;
+    }
+
+    get isNativeStreaming(): boolean {
+        return this.startOptions?.provider === 'native-streaming';
+    }
+
+    markReleased(): void {
+        this.streamReady = false;
+        this.reopenOnNextSegment = true;
+        this.releases += 1;
+        this.releasedFrom = this.client.runtimeGeneration;
+        this.resolveDrainWaiters();
+    }
+
+    stopWaitingForDrain(): void {
         this.resolveDrainWaiters();
     }
 
     enqueueSegment(base64Pcm: string): void {
         this.segments.push(base64Pcm);
+        if (this.failure) {
+            return;
+        }
 
-        if (this.failure) return;
-
+        if (this.reopenOnNextSegment) {
+            if (!this.startPromise) {
+                void this.reopenStream().catch(() => {
+                });
+            }
+            return;
+        }
         if (!this.client.isConnected) {
+            if (this.dictationId && this.client.isStreamActive(this.dictationId)
+                && !this.startPromise && !this.resumePromise) {
+                void this.resumeStream().catch(() => {
+                });
+            }
             return;
         }
 
@@ -130,27 +166,27 @@ export class DictationStreamSender {
             return 0;
         }
 
-        const paced = this.startOptions?.provider === 'native-streaming';
-        if (paced && Date.now() - this.startedAt > 210000) {
+        const paced = this.isNativeStreaming;
+        if (paced && Date.now() - this.startedAt > NATIVE_UPLOAD_LIMIT_MS) {
             this.fail(new Error('Native dictation upload exceeded its time limit; audio is retained'));
             return 0;
         }
 
         let sent = 0;
         while (this.sendSeq < this.segments.length && sent < MAX_CHUNKS_PER_FLUSH_TURN) {
-            if (paced && Date.now() < this.nextSendAt) break;
+            if (paced && Date.now() < this.nextSendAt) {
+                break;
+            }
             const seq = this.sendSeq;
             const audio = this.segments[seq];
             if (!this.client.sendDictationStreamChunk(dictationId, seq, audio)) {
-                this.fail(new Error('Failed to flush dictation stream'));
-                return sent;
+                break;
             }
             this.sendSeq = seq + 1;
             sent += 1;
             if (paced) {
-                // Base64 length minus padding gives the exact PCM byte count.
                 const bytes = audio.length * 3 / 4 - (audio.endsWith('==') ? 2 : audio.endsWith('=') ? 1 : 0);
-                this.nextSendAt = Date.now() + bytes / 32;
+                this.nextSendAt = Date.now() + bytes / PCM_BYTES_PER_MS;
                 break;
             }
         }
@@ -160,6 +196,91 @@ export class DictationStreamSender {
             this.resolveDrainWaiters();
         }
         return sent;
+    }
+
+    get runtimeChanged(): boolean {
+        return this.reopenOnNextSegment && this.client.runtimeGeneration !== this.releasedFrom;
+    }
+
+    private async reopenStream(): Promise<void> {
+        if (this.runtimeChanged) {
+            throw new Error('Runtime changed');
+        }
+        this.cancel();
+        const restart = this.restartStream();
+        const generation = this.startGeneration;
+        try {
+            await restart;
+        } catch (error) {
+            if (this.startGeneration === generation) {
+                this.reopenOnNextSegment = true;
+            }
+            throw error;
+        }
+    }
+
+    async resumeStream(): Promise<void> {
+        if (this.isNativeStreaming || this.reopenOnNextSegment) {
+            return;
+        }
+        const dictationId = this.dictationId;
+        if (!dictationId) {
+            if (this.segments.length > 0) {
+                await this.restartStream();
+            }
+            return;
+        }
+        if (this.resumePromise) {
+            await this.resumePromise;
+            return;
+        }
+
+        const generation = this.startGeneration;
+        const resume = (async () => {
+            this.streamReady = false;
+            const { ackSeq } = await this.client.startDictationStream(
+                dictationId,
+                this.format,
+                this.resolveStartOptions(),
+            );
+            if (this.startGeneration !== generation || this.dictationId !== dictationId) {
+                return;
+            }
+            const completed = this.client.takeCompletedFinal(dictationId);
+            if (completed !== null) {
+                this.completedText = completed;
+                this.streamReady = false;
+                return;
+            }
+            this.sendSeq = ackSeq + 1;
+            this.streamReady = true;
+            this.flush();
+        })().catch((error) => {
+            if (this.startGeneration !== generation || this.dictationId !== dictationId) {
+                return;
+            }
+            this.streamReady = false;
+            throw error;
+        });
+
+        this.resumePromise = resume;
+        try {
+            await resume;
+        } finally {
+            if (this.resumePromise === resume) {
+                this.resumePromise = null;
+            }
+        }
+
+        if (this.startGeneration === generation && this.dictationId === dictationId
+            && this.streamReady && this.client.hasPendingFinish(dictationId)) {
+            try {
+                await this.waitForFlushDrain();
+            } catch {
+                return;
+            }
+            this.client.resendPendingFinish(dictationId);
+        }
     }
 
     async restartStream(): Promise<void> {
@@ -176,10 +297,10 @@ export class DictationStreamSender {
         this.failure = null;
         this.nextSendAt = 0;
         this.startedAt = Date.now();
-        this.startOptions ??= this.getStartOptions();
+        const options = this.resolveStartOptions();
 
         const start = (async () => {
-            await this.client.startDictationStream(dictationId, this.format, this.startOptions!);
+            await this.client.startDictationStream(dictationId, this.format, options);
             if (this.startGeneration !== generation) {
                 this.client.cancelDictationStream(dictationId);
                 return;
@@ -191,12 +312,11 @@ export class DictationStreamSender {
             this.flush();
         })()
             .catch((error) => {
-                // Keep segments for retry, but clear the stream so finish can error cleanly.
-                if (this.startGeneration === generation && this.dictationId === dictationId) {
-                    this.dictationId = null;
-                    this.streamReady = false;
-                    this.failure = error instanceof Error ? error : new Error(String(error));
+                if (this.startGeneration !== generation || this.dictationId !== dictationId) {
+                    return;
                 }
+                this.dictationId = null;
+                this.streamReady = false;
                 throw error;
             })
             .finally(() => {
@@ -210,41 +330,61 @@ export class DictationStreamSender {
     }
 
     async finish(finalSeq: number): Promise<DictationFinishResult> {
-        if (this.failure) throw this.failure;
+        if (this.reopenOnNextSegment) {
+            await this.reopenStream();
+        }
+        const releases = this.releases;
+        try {
+            return await this.finishStream(finalSeq);
+        } catch (error) {
+            if (this.releases === releases || !this.reopenOnNextSegment) {
+                throw error;
+            }
+            await this.reopenStream();
+            return this.finishStream(finalSeq);
+        }
+    }
+
+    private async finishStream(finalSeq: number): Promise<DictationFinishResult> {
+        if (this.failure) {
+            throw this.failure;
+        }
+        if (finalSeq >= this.segments.length) {
+            throw new Error('Dictation cancelled');
+        }
         if (!this.dictationId) {
             await this.restartStream();
+        } else if (!this.client.isConnected || this.resumePromise) {
+            await this.resumeStream().catch(() => undefined);
         }
         if (this.startPromise) {
             await this.startPromise;
         }
 
         const dictationId = this.dictationId;
-        if (!dictationId || !this.streamReady) {
+        if (!dictationId) {
+            throw new Error('Failed to start dictation stream');
+        }
+        if (this.completedText !== null) {
+            const text = this.completedText;
+            this.completedText = null;
+            return { dictationId, text };
+        }
+        if (!this.streamReady) {
             throw new Error('Failed to start dictation stream');
         }
 
         this.flush();
         await this.waitForFlushDrain();
-        if (this.dictationId !== dictationId) {
-            throw new Error('Dictation stream changed before finalization');
+        if (this.dictationId !== dictationId || !this.streamReady) {
+            throw new Error('Dictation stream is gone');
         }
         const result = await this.client.finishDictationStream(dictationId, finalSeq);
-        return { dictationId, text: result.text };
-    }
-
-    cancel(): void {
-        const dictationId = this.dictationId;
-        if (this.client.isConnected && dictationId) {
-            this.client.cancelDictationStream(dictationId);
+        if (this.dictationId === dictationId) {
+            this.dictationId = null;
+            this.streamReady = false;
         }
-        this.resetStreamForReplay();
-    }
-
-    fail(error: Error): void {
-        this.failure = error;
-        this.streamReady = false;
-        this.clearScheduledFlush();
-        this.resolveDrainWaiters();
+        return { dictationId, text: result.text };
     }
 
     private hasPendingSegments(): boolean {
@@ -252,13 +392,13 @@ export class DictationStreamSender {
     }
 
     private scheduleFlush(): void {
-        if (this.flushTimer) {
+        if (this.flushTimer || !this.streamReady || !this.dictationId) {
             return;
         }
         this.flushTimer = setTimeout(() => {
             this.flushTimer = null;
             this.flush();
-        }, Math.max(10, this.nextSendAt - Date.now()));
+        }, this.isNativeStreaming ? Math.max(10, this.nextSendAt - Date.now()) : 0);
     }
 
     private clearScheduledFlush(): void {
@@ -270,22 +410,17 @@ export class DictationStreamSender {
     }
 
     private async waitForFlushDrain(): Promise<void> {
-        const unsubscribe = this.client.subscribeConnectionStatus((connected) => {
-            if (!connected) this.resolveDrainWaiters();
-        });
-        try {
-            while (this.hasPendingSegments()) {
-                if (this.failure) throw this.failure;
-                if (!this.client.isConnected || !this.dictationId || !this.streamReady) {
-                    throw new Error('Failed to flush dictation stream');
-                }
-                await new Promise<void>((resolve) => {
-                    this.drainWaiters.push(resolve);
-                });
-                await waitForNextFlushTurn();
+        while (this.hasPendingSegments()) {
+            if (this.failure) {
+                throw this.failure;
             }
-        } finally {
-            unsubscribe();
+            if (!this.client.isConnected || !this.dictationId || !this.streamReady) {
+                throw new Error('Failed to flush dictation stream');
+            }
+            await new Promise<void>((resolve) => {
+                this.drainWaiters.push(resolve);
+            });
+            await waitForNextFlushTurn();
         }
     }
 

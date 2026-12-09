@@ -42,6 +42,15 @@ describe('buildLinkedIssuesPatch', () => {
     expect(Object.keys(patch.openchamber)).toEqual(['linked_issues']);
   });
 
+  test('a tracker entry is accepted and takes the place of the legacy Linear entry with its id', () => {
+    const legacy = { id: 'linear:ENG-1', identifier: 'ENG-1', title: 'Spec', url: 'https://linear.app/x/issue/ENG-1', kind: 'linear', linkedAt: 1 };
+    const tracker = { ...legacy, kind: 'tracker', provider: 'linear', linkedAt: 2 };
+    const operation = parseLinkOperation({ entries: [tracker], linked: true });
+    expect(operation.ok).toBe(true);
+    const patch = buildLinkedIssuesPatch({ openchamber: { linked_issues: [legacy] } }, operation.entries, true);
+    expect(patch.openchamber.linked_issues).toEqual([tracker]);
+  });
+
   test('re-linking refreshes the entry and moves it to the end', () => {
     const other = issue({ id: 'owner/repo#7', number: 7, url: 'https://github.com/owner/repo/issues/7' });
     const metadata = { openchamber: { linked_issues: [issue(), other] } };
@@ -55,6 +64,15 @@ describe('buildLinkedIssuesPatch', () => {
   test('unlinking removes by id', () => {
     const patch = buildLinkedIssuesPatch(stored, [issue()], false);
     expect(patch.openchamber.linked_issues).toEqual([]);
+  });
+
+  test('a stored unlink candidate needs only its id when the id matches', () => {
+    expect(buildLinkedIssuesPatch(stored, [{ id: 'owner/repo#12' }], false).openchamber.linked_issues).toEqual([]);
+  });
+
+  test('a malformed repository candidate still fails when number matching needs its missing url', () => {
+    expect(() => buildLinkedIssuesPatch(stored, [{ id: 'legacy', kind: 'issue', number: 12 }], false))
+      .toThrow(new TypeError("Cannot read properties of undefined (reading 'trim')"));
   });
 
   test('a repository entry stored before ids carried the host is removed by kind, number and address', () => {

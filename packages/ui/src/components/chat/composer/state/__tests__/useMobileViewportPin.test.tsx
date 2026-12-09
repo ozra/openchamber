@@ -12,7 +12,10 @@ const IDLE_CHECK_MS = 250;
 interface Device {
     maxTouchPoints: number;
     standalone: boolean;
+    userAgent?: string;
 }
+
+const ANDROID_FIREFOX_UA = 'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0';
 
 // The visual viewport as Safari reports it; tests move the keyboard by
 // changing these numbers, with or without the event Safari may skip.
@@ -22,7 +25,9 @@ class FakeViewport extends EventTarget {
 }
 
 // An iPad wider than 768px is a tablet surface, not mobile.
-const TABLET_SURFACE = { isMobile: false, isDraftScreen: false, isFocused: false };
+const TABLET_SURFACE = { isMobile: false, isDraftScreen: false, isFocused: false, isDocked: false };
+const revealNothing = () => {};
+const PHONE_DRAFT = { isMobile: true, isDraftScreen: true, isFocused: true, isDocked: false };
 
 describe('useMobileViewportPin', () => {
     let dom: Window;
@@ -35,7 +40,7 @@ describe('useMobileViewportPin', () => {
 
     const setup = (device: Device) => {
         dom = new Window({ url: 'http://localhost/' });
-        Object.defineProperty(dom.navigator, 'userAgent', { value: IPAD_UA });
+        Object.defineProperty(dom.navigator, 'userAgent', { value: device.userAgent ?? IPAD_UA });
         Object.defineProperty(dom.navigator, 'maxTouchPoints', { value: device.maxTouchPoints });
         Object.defineProperty(dom, 'matchMedia', {
             value: (query: string) => ({ matches: device.standalone && query === '(display-mode: standalone)' }),
@@ -90,8 +95,10 @@ describe('useMobileViewportPin', () => {
     const mountComposer = async (formHeight = 120, surface = TABLET_SURFACE) => {
         const { createRoot } = await import('react-dom/client');
         const { useMobileViewportPin } = await import('../useMobileViewportPin');
+        const { useDockedColumnAboveKeyboard } = await import('@/hooks/useDockedComposer');
 
         const formRef = React.createRef<HTMLFormElement>();
+        const columnRef = React.createRef<HTMLDivElement>();
         const Composer = () => {
             useMobileViewportPin({
                 ...surface,
@@ -99,10 +106,13 @@ describe('useMobileViewportPin', () => {
                 formRef,
                 editorRef: React.createRef(),
             });
+            useDockedColumnAboveKeyboard(surface.isDocked, formRef, revealNothing);
             return (
-                <form ref={formRef} style={{ position: 'relative' }}>
-                    <textarea />
-                </form>
+                <div ref={columnRef} data-composer-bound="">
+                    <form ref={formRef} style={{ position: 'relative' }}>
+                        <textarea />
+                    </form>
+                </div>
             );
         };
 
@@ -119,9 +129,12 @@ describe('useMobileViewportPin', () => {
             return new dom.DOMRect(0, FORM_BOTTOM - formHeight + offset, 820, formHeight);
         };
         Object.defineProperty(form, 'offsetHeight', { get: () => formHeight });
+        Object.defineProperty(form, 'scrollHeight', { get: () => formHeight });
         const editor = form.querySelector('textarea');
         if (!editor) throw new Error('composer editor did not mount');
-        return { form, editor, unmount: () => act(() => root.unmount()) };
+        const column = columnRef.current;
+        if (!column) throw new Error('chat column did not mount');
+        return { form, editor, column, unmount: () => act(() => root.unmount()) };
     };
 
     beforeEach(() => {
@@ -276,11 +289,7 @@ describe('useMobileViewportPin', () => {
 
     test('settles the phone draft screen pin the same way', async () => {
         setup({ maxTouchPoints: 5, standalone: false });
-        const { form, unmount } = await mountComposer(120, {
-            isMobile: true,
-            isDraftScreen: true,
-            isFocused: true,
-        });
+        const { form, unmount } = await mountComposer(120, PHONE_DRAFT);
 
         viewport.height = SCREEN_HEIGHT - KEYBOARD_HEIGHT;
         holdStill(2000);
@@ -293,5 +302,39 @@ describe('useMobileViewportPin', () => {
         expect(form.style.top).toBe(`${SCREEN_HEIGHT - KEYBOARD_HEIGHT - 120 + 30}px`);
         expect(frames.size).toBe(1);
         await unmount();
+    });
+
+    test('caps a draft composer taller than the space above the keyboard, so it scrolls instead of running under it', async () => {
+        setup({ maxTouchPoints: 5, standalone: false });
+        const visible = SCREEN_HEIGHT - KEYBOARD_HEIGHT;
+        const header = 56;
+        const { form, column, unmount } = await mountComposer(visible + 200, PHONE_DRAFT);
+        column.getBoundingClientRect = () => new window.DOMRect(0, header - viewport.offsetTop, 820, SCREEN_HEIGHT - header);
+
+        viewport.height = visible;
+        holdStill(2000);
+        expect(form.style.top).toBe(`${header}px`);
+        expect(form.style.maxHeight).toBe(`${visible - header}px`);
+        expect(form.style.overflowY).toBe('auto');
+
+        viewport.offsetTop = 100;
+        runCheck();
+        expect(form.style.top).toBe('100px');
+        expect(form.style.maxHeight).toBe(`${visible}px`);
+        await unmount();
+    });
+
+    test('a docked composer leaves the form in flow and ends the chat column at the keyboard', async () => {
+        setup({ maxTouchPoints: 5, standalone: false, userAgent: ANDROID_FIREFOX_UA });
+        const { form, column, unmount } = await mountComposer(120, { ...PHONE_DRAFT, isDraftScreen: false, isDocked: true });
+
+        viewport.height = SCREEN_HEIGHT - KEYBOARD_HEIGHT;
+        holdStill(2000);
+        expect(form.style.position).toBe('relative');
+        expect(form.style.top).toBe('');
+        expect(column.style.height).toBe(`calc(100% - ${KEYBOARD_HEIGHT}px)`);
+
+        await unmount();
+        expect(column.style.height).toBe('');
     });
 });

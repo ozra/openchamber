@@ -1,10 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'vitest';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
 import { NativeStreamingTranscriptionSession } from './native-streaming-session.js';
 import { DictationStreamManager } from './stream-manager.js';
-
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function fixture(handle) {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -112,18 +110,22 @@ describe('native streaming dictation', () => {
 
   test('rejects an unbounded replay queue and stops sending after cancellation', async () => {
     let count = 0;
-    const upstream = await fixture((socket) => socket.on('message', (raw, binary) => {
-      if (binary) count++;
-      else if (JSON.parse(raw.toString()).type === 'start') socket.send('{"type":"ready"}');
-    }));
+    const { promise: closed, resolve: markClosed } = Promise.withResolvers();
+    const upstream = await fixture((socket) => {
+      socket.on('close', markClosed);
+      socket.on('message', (raw, binary) => {
+        if (binary) count++;
+        else if (JSON.parse(raw.toString()).type === 'start') socket.send('{"type":"ready"}');
+      });
+    });
     const session = new NativeStreamingTranscriptionSession({ baseURL: upstream.baseURL, model: 'auto' });
     try {
       await session.connect();
       for (let i = 0; i < 25; i++) session.appendPcm16(Buffer.alloc(32000));
       expect(() => session.appendPcm16(Buffer.alloc(32000))).toThrow('backlog');
       session.close();
-      await delay(40);
-      expect(count).toBeLessThanOrEqual(1);
+      await closed;
+      expect(count).toBe(1);
     } finally { session.close(); upstream.close(); }
   });
 

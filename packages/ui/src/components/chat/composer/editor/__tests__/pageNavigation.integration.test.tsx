@@ -49,6 +49,28 @@ describe('composer page navigation at document boundaries', () => {
         }
     });
 
+    test('a handled plain page key reaches the prompt before CodeMirror moves its selection', async () => {
+        const keys: string[] = [];
+        await act(async () => root.render(
+            <ComposerEditor ref={editor} value="first line\nsecond line" placeholder="Build or ask"
+                languageContext={languageContext} onChange={() => {}} onKeyDown={(event) => {
+                    if (event.shiftKey || (event.key !== 'PageUp' && event.key !== 'PageDown')) return false;
+                    keys.push(event.key);
+                    return true;
+                }} />,
+        ));
+        await act(async () => editor.current?.setSelection(2, 7));
+        const content = browser.document.querySelector('.cm-content');
+        if (!content) throw new Error('Composer not mounted');
+        for (const key of ['PageUp', 'PageDown']) {
+            const event = new browser.KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true });
+            await act(async () => { content.dispatchEvent(event); });
+            expect(event.defaultPrevented).toBe(true);
+            expect(editor.current?.getSelection()).toEqual({ start: 2, end: 7 });
+        }
+        expect(keys).toEqual(['PageUp', 'PageDown']);
+    });
+
     for (const value of ['', 'text']) {
         for (const key of ['PageUp', 'PageDown']) {
             for (const shiftKey of [false, true]) {

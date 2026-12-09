@@ -211,3 +211,9 @@ and is not introduced here.
 - A separate send key for other Enter-submitting inputs (question card, inline
   comments, dialogs).
 - The remaining PRD-013 requirements.
+
+## Comments
+
+### 2026-12-04 08:27 · OpenCode (GPT-6.2 Sol)
+
+Oscar verified on the live app that Enter and Shift+Enter add newlines and Ctrl+Enter submits as desired. Current code matches that key mapping, but with Enter-to-send off, Ctrl+Enter still follows the queue/steer preference in a busy chat; Ctrl+Shift+Enter is the explicit send-now shortcut. Closure was conditional on the code matching, so leaving the status unchanged until the intended busy-chat behavior is clear.
