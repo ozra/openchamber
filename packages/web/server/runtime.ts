@@ -82,7 +82,7 @@ import { createServerUtilsRuntime } from './lib/server-frame/server-utils-runtim
 import { createMcpOAuthSignIn } from './lib/opencode/mcp-oauth.js';
 import { getMcpConfig, listMcpConfigs, updateMcpConfig } from './lib/opencode/mcp.js';
 import { createOpenCodeTrust } from './lib/opencode-trust/index.js';
-import { registerSessionProjectRoutes } from './lib/projects/session-directory.js';
+import { registerSessionHostRoutes } from './lib/session-host-routes.js';
 import { guardOpenCodeFetch } from './lib/opencode-trust/fetch-guard.js';
 import { createStaticRoutesRuntime } from './lib/server-frame/static-routes-runtime.js';
 import { createSettingsRuntime } from './lib/settings/settings-runtime.js';
@@ -2870,21 +2870,21 @@ async function main(options: WebUiServerOptions = {}) {
   });
 
   quietCompaction.registerRoutes(app);
-  registerSessionProjectRoutes(app, {
-    validateDirectoryPath,
-    openCodeTrust,
+  registerSessionHostRoutes(app, {
+    client: openCodeSessionClient,
+    uiAuth: bootstrapResult.uiAuthController,
+    tunnelAuth: tunnelAuthController,
+    clientAuth: remoteClientAuthRuntime,
+    settings: readSettingsFromDiskMigrated,
+    validateDirectoryPath, openCodeTrust,
     registerSessionProject: settingsRuntime.registerSessionProject,
-    resolveSessionDirectory: async (sessionID) => (await openCodeSessionClient().session.get({ sessionID })).location.directory,
-    moveSession: (sessionID, directory) => openCodeSessionClient().session.move({ sessionID, directory }),
-    emitWorktreeChanged: ({ directories, at }) => {
-      for (const client of uiOpenChamberEventClients) {
-        try {
-          writeSseEvent(client, { type: 'openchamber:worktree-changed', properties: { directories, at } });
-        } catch {
-          uiOpenChamberEventClients.delete(client);
-        }
-      }
-    },
+    clients: uiOpenChamberEventClients, writeSseEvent,
+    managedEnvironment: () => (
+      isOpenCodeReady && openCodeProcess && !isRestartingOpenCode && !isShuttingDown
+      && !isExternalOpenCode && !ENV_SKIP_OPENCODE_START && !useWslForOpencode && !process.env.OPENCHAMBER_SPACE_IDLE_STOP_FILE
+        ? openCodeLifecycleRuntime.getManagedOpenCodeProcessEnv()
+        : null
+    ),
   });
   await featureRoutesRuntime.registerRoutes(app, {
     settingsRuntime,

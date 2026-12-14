@@ -2,10 +2,15 @@
 
 ## Ownership
 
+The optional instruction viewer adds display-only notices before turn projection. It never writes to the transcript, model context or chat export. Web, Electron, hosted mobile and Capacitor use the same authenticated server baseline. VS Code has no local database bridge. Session, endpoint and compaction changes invalidate the baseline. The server owns schema compatibility and source decoding.
+
+The initial block appears when the first transcript anchor is loaded. Completed compactions own their blocks as waiting notices indexed to the turn header, so even individual source rows are reachable from the rail. Never substitute the newest instructions for a missing snapshot. The current model reconstruction appears separately at the retained boundary. The header estimate sums the visible recorded source estimates, excluding commentary, updates and reconstruction. Protected rows contribute no estimate; a partial sum is marked and an unknown count is not zero.
+
 This module owns the shared virtualized transcript, row rendering, live-tail subscriptions and the navigation handle exposed by `MessageList`. Turn projection and row construction belong to `../lib/turns`. Scroll intent, end-following and viewport persistence belong to `../lib/scroll` and the owning chat hooks. The [scroll documentation](../lib/scroll/DOCUMENTATION.md) describes their shared scroll contract.
 
 ## Invariants
 
+- Only the opt-in display projection registers instruction notices; wire metadata alone cannot display one. Apply sensitive-text checks to recorded changes too. Split files only at unambiguous recorded paths because a file can contain another instruction header.
 - History and the live tail share one virtualized list on every surface. A separate small-list path remounts history when a prepend crosses its threshold.
 - Rows keep their React component identity when entering or leaving the live tail. A remount resets expansion state for a commit and lets the list measure a transient height that leaves following rows misplaced.
 - Row containers do not recycle into other rows because expanded tools and reveal animations hold row-local state. Row types keep prompts, folds and messages in separate sizing pools to avoid repeated measurement across different shapes.

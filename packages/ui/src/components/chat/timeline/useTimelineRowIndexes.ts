@@ -70,6 +70,13 @@ export const useTimelineRowIndexes = (rows: RenderRow[], allEntries: RenderEntry
                     addFoldKey(messageId, lineKey(turnId));
                 }
             }
+            const headerIndex = turnIndexes.get(turnId);
+            if (headerIndex !== undefined && entry.turn.waitingNotices) {
+                for (const notice of entry.turn.waitingNotices) {
+                    messageIndexes.set(notice.info.id, headerIndex);
+                    for (const key of foldKeys.get(turnId) ?? []) addFoldKey(notice.info.id, key);
+                }
+            }
             assistantMessages.forEach((message, assistantIndex) => {
                 const messageId = message.info.id;
                 const ownRow = messageIndexes.has(messageId);

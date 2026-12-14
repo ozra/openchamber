@@ -404,7 +404,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                     ref={chatRootRef}
                     data-composer-bound
                     data-live-tail={sessionStatusForCurrent.type === 'busy' && isFollowingProgrammatically ? 'true' : undefined}
-                    data-timeline-rail={timelineRailRoom && !draftLayoutVisible ? '' : undefined}
+                    data-timeline-rail={timelineRailRoom && !draftLayoutVisible ? (isMobile ? 'mobile' : '') : undefined}
                     className="relative flex min-w-0 flex-1 flex-col h-full bg-background"
                 >
                     <ReturnToParentButton

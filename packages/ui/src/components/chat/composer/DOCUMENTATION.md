@@ -2359,7 +2359,10 @@ the box's side inset so the labels get the full remaining width.
   never changes; `useComposerDocking` asks the slot to move that host into
   `[data-composer-dock]` in the timeline's footer (`ChatViewport`) and back. The
   column then carries `data-composer-docked`, which collapses the tail spacer,
-  hides the end fade and lifts the riders above the docked row (`mobile.css`).
+  hides the end fade and lifts the scroll button above the docked row (`mobile.css`).
+  The working status moves in the same portal as the form. It takes a line
+  before the form so it scrolls with the draft's top edge. Anchoring it to the
+  sticky controls would cover the last lines of a multiline draft.
   The list gives unused space in a short transcript to the margin above the
   footer. Scrolling the conversation scrolls the prompt with it; scrolling up
   shows the top of a long prompt with the conversation above it.

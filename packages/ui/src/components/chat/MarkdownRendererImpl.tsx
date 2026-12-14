@@ -59,6 +59,7 @@ import { MarkdownUiBlock } from './markdown/MarkdownUiBlock';
 import { MarkdownBlockquote } from './markdown/MarkdownBlockquote';
 import { createMarkdownCodePlugin } from './markdown/streamdownCode';
 import { confirmCodePaths, confirmMarkdownFile, releaseFileReferenceTabStop, resolveMarkdownFile } from './markdown/markdownFileReferences';
+import { ChatFileActionContext } from './chatFileEditor/chatFileActionContext';
 import { getMarkdownSyntaxVars } from './markdown/markdownSyntaxVars';
 import { splitFrontmatter } from './markdown/frontmatter';
 import { MarkdownWindow, MarkdownWindowContext } from './markdown/markdownWindow';
@@ -392,14 +393,17 @@ export function MarkdownContent({
   }, [purpose]);
 
   const isVSCode = isVSCodeRuntime();
+  const editing = React.useContext(ChatFileActionContext) !== null && !purpose;
   const fileNavigation = enableFileReferences && settled && !purpose;
   const fileReferences = fileNavigation && !isMobileSurfaceRuntime();
   const confirmFile = React.useMemo(() => {
     const results = new Map<string, Promise<string | null>>();
     return (source: string, inputKind: FileReferenceSource = 'path'): Promise<string | null> => {
-      if (!fileReferences || !resolveMarkdownFile(source, directory, 'probe', inputKind) || getRuntimeKey() !== runtimeKey) {
-        return Promise.resolve(null);
-      }
+      if (!fileNavigation || getRuntimeKey() !== runtimeKey) return Promise.resolve(null);
+      const reference = resolveMarkdownFile(source, directory, 'probe', inputKind);
+      if (!reference) return Promise.resolve(null);
+      if (editing) return Promise.resolve(reference.resolvedPath);
+      if (!fileReferences) return Promise.resolve(null);
       const key = `${inputKind}:${source}`;
       const existing = results.get(key);
       if (existing) return existing;
@@ -411,14 +415,14 @@ export function MarkdownContent({
       results.set(key, request);
       return request;
     };
-  }, [fileReferences, directory, runtimeKey, isVSCode]);
+  }, [editing, fileNavigation, fileReferences, directory, runtimeKey, isVSCode]);
 
   const code = React.useMemo(() => {
-    const resolvePaths = fileReferences && directory
+    const resolvePaths = (fileReferences || (editing && fileNavigation)) && directory
       ? (source: string) => confirmCodePaths(source, directory, isVSCode ? 40 : 80, confirmFile)
       : undefined;
     return createMarkdownCodePlugin({ isVSCode, purpose, prepared: preparedHighlights, resolvePaths });
-  }, [isVSCode, purpose, preparedHighlights, fileReferences, directory, confirmFile]);
+  }, [isVSCode, purpose, preparedHighlights, editing, fileNavigation, fileReferences, directory, confirmFile]);
   const plugins = React.useMemo(() => ({ code, math: markdownMath, cjk: getMarkdownCjk(singleTilde), renderers }), [code, singleTilde]);
   const activeGuestLinks = guestLinks && guestLinks.length > 0 && !purpose ? guestLinks : null;
   const processing = React.useMemo(() => {

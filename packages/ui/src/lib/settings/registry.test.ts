@@ -27,6 +27,56 @@ import { renderSettingsRegistrySnapshot, SETTINGS_REGISTRY_SNAPSHOT_PATHS } from
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 
 describe('settings registry', () => {
+  test('a legacy server document cannot seed or overwrite the device rail', () => {
+    const rail = { promptNavigatorEnabled: false, chatRailKind: 'prompt' };
+    expect(parseSettingsDocument(rail)).toEqual({});
+    const snapshot = buildSettingsRegistrySnapshot();
+    for (const key of Object.keys(rail)) {
+      expect(snapshot.fields[key]).toEqual({ scope: 'device', local: true });
+      expect(readAutoSaveSnapshot()).not.toHaveProperty(key);
+    }
+  });
+
+  test('both editing choices are opt-in profile booleans', () => {
+    for (const key of ['allowChatFileEditing', 'allowPrivilegedChatFileEditing'] as const) {
+      const initial = useUIStore.getState()[key];
+      try {
+        expect(useUIStore.getInitialState()[key]).toBe(false);
+        expect(SETTINGS_REGISTRY[key].scope).toBe('profile');
+        expect(SETTINGS_REGISTRY[key].perSurface).toBeUndefined();
+        expect(parseSettingsDocument({ [key]: 'true' })).toEqual({});
+        for (const value of [true, false]) {
+          const parsed = parseSettingsDocument({ [key]: value });
+          if (!parsed) throw new Error('Expected valid settings');
+          applySettingsToStores(parsed);
+          expect(useUIStore.getState()[key]).toBe(value);
+          expect(readAutoSaveSnapshot()[key]).toBe(value);
+        }
+      } finally {
+        useUIStore.setState({ [key]: initial });
+      }
+    }
+  });
+
+  test('instruction history is opt-in and syncs one boolean across the profile', () => {
+    const initial = useUIStore.getState().showInstructionHistory;
+    try {
+      expect(useUIStore.getInitialState().showInstructionHistory).toBe(false);
+      expect(SETTINGS_REGISTRY.showInstructionHistory.scope).toBe('profile');
+      expect(SETTINGS_REGISTRY.showInstructionHistory.perSurface).toBeUndefined();
+      expect(parseSettingsDocument({ showInstructionHistory: 'true' })).toEqual({});
+      for (const value of [true, false]) {
+        const parsed = parseSettingsDocument({ showInstructionHistory: value });
+        if (!parsed) throw new Error('Expected valid settings');
+        applySettingsToStores(parsed);
+        expect(useUIStore.getState().showInstructionHistory).toBe(value);
+        expect(readAutoSaveSnapshot().showInstructionHistory).toBe(value);
+      }
+    } finally {
+      useUIStore.getState().setShowInstructionHistory(initial);
+    }
+  });
+
   test('round-trips the per-surface archive button preference and preserves omitted values', () => {
     const initial = useSessionDisplayStore.getState().showArchiveButton;
     try {

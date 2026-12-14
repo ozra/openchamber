@@ -67,6 +67,7 @@ export const CHAT_AND_SESSION_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   },
   {
     id: 'chat.conversation-map',
+    isAvailable: (ctx) => !ctx.isMobile,
     page: 'chat',
     titleKey: 'settings.openchamber.visual.field.conversationMapVisibility',
     keywords: ['timeline', 'rail', 'map', 'preview', 'excerpt', 'hover', 'minimap'],

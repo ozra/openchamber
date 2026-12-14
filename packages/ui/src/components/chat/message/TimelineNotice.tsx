@@ -32,6 +32,7 @@ import type { PromptOrigin } from '@/lib/opencode/prompt-origin';
 import { getFullText } from '@/components/chat/lib/messagePreview';
 import type { ChatMessageEntry } from '@/components/chat/lib/turns/types';
 import { cn } from '@/lib/utils';
+import { conversationColor, toolColor } from '@/lib/conversationColors';
 
 const NoticeRow: React.FC<{ children: React.ReactNode; spacingClassName?: string }> = ({ children, spacingClassName = 'pb-2' }) => (
     <div className={cn('w-full', spacingClassName)} data-notice-row="">
@@ -43,6 +44,7 @@ const CompactionNotice: React.FC<{ message: Extract<Message, { role: 'compaction
     const { t } = useI18n();
     const expandWhileStreaming = useUIStore((state) => state.expandReasoningWhileStreaming);
     const running = message.status === 'running';
+    const labelColor = conversationColor('session.compaction');
     const failed = message.status === 'failed';
     const summary = message.summary.trim();
     const model = message.status === 'completed' && message.model
@@ -64,6 +66,7 @@ const CompactionNotice: React.FC<{ message: Extract<Message, { role: 'compaction
                 expandWhileStreaming={expandWhileStreaming}
                 presentation={{
                     icon: failed ? 'error-warning' : 'scissors',
+                    labelColor,
                     iconClassName: failed ? 'text-[var(--status-error)]' : undefined,
                     title,
                     expandLabel: t('chat.compaction.showSummary'),
@@ -79,7 +82,7 @@ const CompactionNotice: React.FC<{ message: Extract<Message, { role: 'compaction
                         className={cn('h-3.5 w-3.5 shrink-0', failed && 'text-[var(--status-error)]')}
                         style={failed ? undefined : { color: 'var(--tools-icon)' }}
                     />
-                    <span>{title}</span>
+                    <span style={{ color: labelColor }}>{title}</span>
                 </div>
             ) : null}
             {message.error ? (
@@ -232,7 +235,13 @@ const SubagentRunNotice: React.FC<{ message: SyntheticMessage; run: SubagentRun 
     return (
         <NoticeRow>
             <div className="group/subagent-run">
-                <ToolPart part={part} isExpanded={expanded} onToggle={toggle} isMobile={isMobile} />
+                <ToolPart
+                    part={part}
+                    isExpanded={expanded}
+                    onToggle={toggle}
+                    isMobile={isMobile}
+                    labelColor={conversationColor(run.state === 'running' ? 'delegation.spawn' : 'delegation.result')}
+                />
                 {canCut ? <SubagentRunActions message={message} canFork={chatSurfaceMode !== 'mini-chat'} alwaysVisible={isMobile} /> : null}
             </div>
         </NoticeRow>
@@ -274,6 +283,7 @@ const DispatchedSessionNotice: React.FC<{ message: SyntheticMessage; result: Dis
                 presentation={{
                     icon: DISPATCHED_SESSION_ICONS[result.state],
                     iconClassName: result.state === 'error' ? 'text-[var(--status-error)]' : undefined,
+                    labelColor: conversationColor('delegation.result'),
                     title: <WakeTitle title={dispatchedSessionTitle(result, t)} name={result.title?.trim() ?? ''} />,
                     expandLabel: t('chat.dispatchedSession.showAnswer'),
                     collapseLabel: t('chat.dispatchedSession.hideAnswer'),
@@ -314,6 +324,7 @@ const WorkflowReportNotice: React.FC<{ message: SyntheticMessage; report: Workfl
                 presentation={{
                     icon: WORKFLOW_REPORT_ICONS[report.state],
                     iconClassName: report.state === 'failed' ? 'text-[var(--status-error)]' : undefined,
+                    labelColor: conversationColor('automation.workflow'),
                     title: <WakeTitle title={t(WORKFLOW_REPORT_TITLE_KEYS[report.state], { name: NAME_SLOT })} name={report.name} />,
                     expandLabel: t('chat.workflow.report.show'),
                     collapseLabel: t('chat.workflow.report.hide'),
@@ -335,6 +346,7 @@ const ShareAnswerNotice: React.FC<{ message: SyntheticMessage; answer: ShareAnsw
                 blockId={message.id}
                 presentation={{
                     icon: 'survey',
+                    labelColor: conversationColor('user.answer'),
                     title: summary
                         ? t('chat.sharePage.answer.title', { label: answer.label, summary })
                         : t('chat.sharePage.answer.titleUntitled', { label: answer.label }),
@@ -360,6 +372,7 @@ const CalledSubagentNotice: React.FC<{ message: SyntheticMessage; run: SubagentR
                 presentation={{
                     icon: failed ? 'error-warning' : run.state === 'cancelled' ? 'close-circle' : 'ai-agent',
                     iconClassName: failed ? 'text-[var(--status-error)]' : undefined,
+                    labelColor: conversationColor('delegation.result'),
                     title: <WakeTitle title={t(failed ? 'chat.exchange.subagentFailed' : run.state === 'cancelled' ? 'chat.exchange.subagentStopped' : 'chat.exchange.subagentFinished', { title: NAME_SLOT })} name={title} />,
                     expandLabel: t('chat.dispatchedSession.showAnswer'),
                     collapseLabel: t('chat.dispatchedSession.hideAnswer'),
@@ -389,6 +402,7 @@ const ShellWakeNotice: React.FC<{ message: SyntheticMessage; completion: ShellCo
                 presentation={{
                     icon: failed ? 'error-warning' : cancelled ? 'close-circle' : 'terminal-box',
                     iconClassName: failed ? 'text-[var(--status-error)]' : undefined,
+                    labelColor: toolColor('shell'),
                     title: t(shellWakeTitleKey(completion)),
                     expandLabel: t('chat.sessionNotice.showDetails'),
                     collapseLabel: t('chat.sessionNotice.hideDetails'),
@@ -414,6 +428,7 @@ export const SessionPromptNotice: React.FC<{ message: ChatMessageEntry; origin: 
                     blockId={message.info.id}
                     presentation={{
                         icon: 'chat-ai-3',
+                        labelColor: conversationColor('delegation.prompt'),
                         title: title ? <WakeTitle title={t('chat.message.userText.promptedBy', { title: NAME_SLOT })} name={title} /> : t('chat.message.userText.promptedByUnknown'),
                         expandLabel: t('chat.sessionNotice.showDetails'),
                         collapseLabel: t('chat.sessionNotice.hideDetails'),
@@ -451,7 +466,11 @@ export const TimelineNotice: React.FC<{ message: Message; isFirstRow?: boolean }
     if (notice) {
         return (
             <NoticeRow>
-                <SessionNoticeBlock notice={notice} blockId={`notice:${message.id}`} />
+                {notice.kind === 'instruction' ? (
+                    <div className="w-full min-w-0" data-message-id={message.id}>
+                        <SessionNoticeBlock notice={notice} blockId={`notice:${message.id}`} />
+                    </div>
+                ) : <SessionNoticeBlock notice={notice} blockId={`notice:${message.id}`} />}
             </NoticeRow>
         );
     }

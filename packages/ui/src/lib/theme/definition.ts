@@ -31,6 +31,7 @@ const definition = z.object({
     chat: optionalColors(['background', 'userMessageBackground', 'divider']).optional(),
     markdown: optionalColors(['link', 'linkHover', 'inlineCode', 'inlineCodeBackground', 'blockquote', 'blockquoteBorder', 'listMarker', 'bold', 'italic', 'strikethrough', 'hr']).optional(),
     tools: z.object({ border: color.optional(), icon: color.optional(), title: color.optional(), description: color.optional(), edit: optionalColors(['addedBackground', 'removedBackground', 'modifiedBackground', 'lineNumber']).optional(), labels: z.record(z.string(), color).optional() }).optional(),
+    conversation: z.record(z.string().regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/), color).optional(),
     timelineRail: z.object({ system: color.optional() }).optional(),
   }),
   config: z.object({ fonts: z.object({ sans: cssValue.optional(), mono: cssValue.optional(), heading: cssValue.optional() }).optional(), transitions: z.object({ fast: cssValue.optional(), normal: cssValue.optional(), slow: cssValue.optional() }).optional(), timelineRail: z.object({ restOpacity: z.number().min(0).max(1).optional(), minLightness: z.number().min(0).max(1).optional() }).optional() }).optional(),
@@ -84,6 +85,7 @@ function resolveTheme(source: z.output<typeof definition>): Theme {
       chat: c.chat,
       markdown: c.markdown,
       tools: c.tools,
+      conversation: c.conversation,
       timelineRail: c.timelineRail,
     },
     config,
@@ -92,7 +94,7 @@ function resolveTheme(source: z.output<typeof definition>): Theme {
 
 export const themeSchema = definition.transform(resolveTheme);
 export const requireTheme = themeSchema.parse;
-export const themeListSchema = z.array(themeSchema.nullable().catch(null)).transform((themes) => themes.filter((theme): theme is Theme => theme !== null));
+export const themeListSchema = z.array(themeSchema.nullable().catch(null)).transform((themes) => themes.filter((theme) => theme !== null));
 
 export function compactTheme(value: ThemeDefinition): ThemeDefinition {
   const source = definition.parse(value);

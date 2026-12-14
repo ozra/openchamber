@@ -27,7 +27,7 @@ export function createRailFrameScheduler(run: () => void, minIntervalMs = 0) {
     };
 }
 
-export function flashMessageWhenShown(scroller: HTMLElement, messageId: string): () => void {
+export function flashMessageWhenShown(scroller: HTMLElement, messageId: string, instructionId?: string): () => void {
     let frames = 0;
     let flashed: HTMLElement | undefined;
     let cancelTint: (() => void) | undefined;
@@ -36,7 +36,9 @@ export function flashMessageWhenShown(scroller: HTMLElement, messageId: string):
         flashed = undefined;
     };
     const cancelFrame = onEachFrame(() => {
-        const element = scroller.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`);
+        const element = scroller.querySelector<HTMLElement>(instructionId
+            ? `[data-instruction-id="${CSS.escape(instructionId)}"]`
+            : `[data-message-id="${CSS.escape(messageId)}"]`);
         if (element) {
             const rect = element.getBoundingClientRect();
             const view = scroller.getBoundingClientRect();

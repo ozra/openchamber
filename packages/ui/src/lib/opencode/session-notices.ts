@@ -59,7 +59,24 @@ const leadHandoverNoticeSchema = z.object({ kind: z.literal("lead-handover"), ti
 
 export type LeadNotice = z.infer<typeof leadAnswerNoticeSchema> | z.infer<typeof leadHandoverNoticeSchema>
 
+const instructionNoticeSchema = z.object({
+  kind: z.literal("instruction"),
+  classKey: z.string().regex(/^instructions(?:\.[a-z-]+)*$/).optional(),
+  label: z.string(),
+  text: z.string(),
+  path: z.string().optional(),
+  tokens: z.number().optional(),
+})
+
+export type InstructionNotice = z.infer<typeof instructionNoticeSchema>
+
+const instructionNotices = new WeakMap<Message, InstructionNotice>()
+export function registerInstructionNotice(message: Message, notice: InstructionNotice) {
+  instructionNotices.set(message, notice)
+}
+
 export type SessionNotice =
+  | InstructionNotice
   | { kind: "plugin"; label: string; text: string }
   | { kind: "restart"; text: string }
   | { kind: "command-failed"; command: string; text: string }
@@ -167,6 +184,8 @@ const readLeadNotice = (text: string, metadata: Metadata): LeadNotice | undefine
 }
 
 export function readSessionNotice(message: Message): SessionNotice | undefined {
+  const instruction = instructionNotices.get(message)
+  if (instruction) return instruction
   if (message.role === "system") return readMove(message)
   if (message.role !== "synthetic") return undefined
   const lead = readLeadNotice(message.text, message.metadata ?? {})
@@ -193,6 +212,7 @@ const SESSION_NOTICE_TOOL = "openchamber-session-notice"
 const NOTICE_METADATA_KEY = "openchamberSessionNotice"
 
 const noticeSchema = z.discriminatedUnion("kind", [
+  instructionNoticeSchema,
   z.object({ kind: z.literal("plugin"), label: z.string(), text: z.string() }),
   z.object({ kind: z.literal("restart"), text: z.string() }),
   z.object({ kind: z.literal("command-failed"), command: z.string(), text: z.string() }),

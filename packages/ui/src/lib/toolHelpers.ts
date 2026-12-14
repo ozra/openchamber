@@ -30,23 +30,7 @@ export {
   looksLikeBinaryText,
 } from './toolHelpers.fileTypes';
 
-export function normalizeToolLabelKey(toolName: string): string {
-  const trimmed = toolName.trim().toLowerCase();
-  if (!trimmed) return '';
-
-  let key = trimmed.replace(/:\d+$/, '');
-
-  const dotParts = key.split('.').filter(Boolean);
-  if (dotParts.length > 1) key = dotParts[dotParts.length - 1] ?? key;
-
-  return key.replace(/_+/g, '-');
-}
-
-export function getToolLabelColorVar(toolName: string, neutral = 'var(--tools-title)'): string {
-  const key = normalizeToolLabelKey(toolName);
-  const fallback = `var(--tools-label-default, ${neutral})`;
-  return key ? `var(--tools-label-${key}, ${fallback})` : fallback;
-}
+export { toolColor as getToolLabelColorVar } from './conversationColors';
 
 const readInputPath = (input: Record<string, unknown> | undefined): string | null => {
   const value = input?.path ?? input?.filePath ?? input?.file_path ?? input?.sourcePath;

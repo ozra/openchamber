@@ -12,6 +12,8 @@ import {
 import type { AgentMentionInfo, ToolPopupContent } from '../types';
 import { useOpenAttachment } from '../useOpenAttachment';
 import { SimpleMarkdownRenderer } from '../../MarkdownRenderer';
+import { ChatFileActionContext } from '../../chatFileEditor/chatFileActionContext';
+import { localPathFromFileUrl } from '../../fileReferenceParser';
 import { useUIStore } from '@/stores/useUIStore';
 import { useSkillsStore } from '@/stores/useSkillsStore';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
@@ -123,14 +125,18 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
             }))
     ), [attachmentFilenames, isOpenableAttachment, themeVariant]);
     const openAttachment = useOpenAttachment(onShowPopup);
+    const edit = React.useContext(ChatFileActionContext);
 
     const openCitedAttachment = React.useCallback((chip: HTMLElement, event: React.MouseEvent | React.KeyboardEvent) => {
-        const target = resolveAttachmentOpenTarget(
-            findAttachmentPart(chip.getAttribute('data-attachment-open'), attachmentFiles),
-            attachmentFiles,
-        );
+        const file = findAttachmentPart(chip.getAttribute('data-attachment-open'), attachmentFiles);
+        const target = resolveAttachmentOpenTarget(file, attachmentFiles);
+        if (edit && target?.kind === 'file' && file) {
+            const path = localPathFromFileUrl(file.url);
+            if (path) edit(path);
+            return;
+        }
         if (target) openAttachment(target, event);
-    }, [attachmentFiles, openAttachment]);
+    }, [attachmentFiles, edit, openAttachment]);
 
     const openSkill = React.useCallback((name: string) => {
         const skill = skillByName.get(name);
@@ -139,8 +145,9 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
             openSkillSettings(skill.name);
             return;
         }
-        openContextFile(effectiveDirectory || getDirectoryForFilePath('', skill.path) || '/', skill.path);
-    }, [effectiveDirectory, openContextFile, skillByName]);
+        if (edit) edit(skill.path);
+        else openContextFile(effectiveDirectory || getDirectoryForFilePath('', skill.path) || '/', skill.path);
+    }, [edit, effectiveDirectory, openContextFile, skillByName]);
 
     React.useLayoutEffect(() => {
         const el = textRef.current;
@@ -375,7 +382,7 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
                                 content={processedMarkdownContent}
                                 className="[&_.markdown-content>*:first-child]:mt-0 [&_.markdown-content>*:last-child]:mb-0"
                                 disableLinkSafety
-                                enableFileReferences={false}
+                                enableFileReferences={edit !== null}
                                 literalText
                                 guestLinks={guestLinks}
                             />

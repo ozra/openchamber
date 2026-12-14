@@ -1,15 +1,13 @@
 import type { Theme } from '@/types/theme';
 import { SEMANTIC_TYPOGRAPHY, VSCODE_TYPOGRAPHY } from '@/lib/typography';
 import { isVSCodeRuntime } from '@/lib/desktop';
-import { normalizeToolLabelKey } from '@/lib/toolHelpers';
+import { normalizeToolLabelKey } from '@/lib/conversationColors';
 import { resolveSyntaxTokens } from './syntax';
 import { withOpacity } from './color';
 import { getReadableThemeColors } from './readableColors';
 
 const TIMELINE_RAIL_REST_OPACITY_DARK = 1;
 const TIMELINE_RAIL_REST_OPACITY_LIGHT = 0.55;
-const TIMELINE_RAIL_MIN_LIGHTNESS_DARK = 0;
-const TIMELINE_RAIL_MIN_LIGHTNESS_LIGHT = 0.62;
 const TIMELINE_RAIL_SYSTEM_DARK = '#00FFFF';
 const TIMELINE_RAIL_SYSTEM_LIGHT = '#0097A7';
 
@@ -70,10 +68,10 @@ export class CSSVariableGenerator {
     const isDarkTheme = theme.metadata.variant === 'dark';
     const railRestOpacity = theme.config?.timelineRail?.restOpacity
       ?? (isDarkTheme ? TIMELINE_RAIL_REST_OPACITY_DARK : TIMELINE_RAIL_REST_OPACITY_LIGHT);
-    const railMinLightness = theme.config?.timelineRail?.minLightness
-      ?? (isDarkTheme ? TIMELINE_RAIL_MIN_LIGHTNESS_DARK : TIMELINE_RAIL_MIN_LIGHTNESS_LIGHT);
     cssVars.push(`  --timeline-rail-rest-opacity: ${railRestOpacity};`);
-    cssVars.push(`  --timeline-rail-min-lightness: ${railMinLightness};`);
+    for (const [key, value] of Object.entries(theme.colors.conversation ?? {})) {
+      cssVars.push(`  --conversation-${key.replaceAll('.', '-')}: ${value};`);
+    }
     const railSystem = theme.colors.timelineRail?.system
       ?? (isDarkTheme ? TIMELINE_RAIL_SYSTEM_DARK : TIMELINE_RAIL_SYSTEM_LIGHT);
     cssVars.push(`  --timeline-rail-system: ${railSystem};`);

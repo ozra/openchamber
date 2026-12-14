@@ -26,38 +26,23 @@ import { DictationStatusControls } from '@/components/dictation/DictationStatusC
 import { buttonVariants } from '@/components/ui/button-variants';
 import { ComposerPromptReadOnlyContext, ComposerRecordingSlotContext, useSlotComposerRecording, useSlotHasComposerRecording } from '@/lib/dictation/composerRecording';
 
-const ComposerRiders: React.FC<{
-    showScrollToBottom: boolean;
-    sessionIsWorking: boolean;
-    onResumeToLatest: () => void;
+const ComposerStatus: React.FC<{
     userOwnsScroll: boolean;
     onStatusOverlayNode: (node: HTMLDivElement | null) => void;
-}> = ({ showScrollToBottom, sessionIsWorking, onResumeToLatest, userOwnsScroll, onStatusOverlayNode }) => (
-    <div className="oc-composer-riders absolute bottom-full inset-x-0" data-composer-riders="true">
-        <ScrollToBottomButton
-            visible={showScrollToBottom}
-            working={sessionIsWorking}
-            onClick={onResumeToLatest}
-        />
-        <div
-            ref={registerFloatingPanelClearanceReader}
-            className={cn(
-                'pointer-events-none absolute bottom-full inset-x-0 mb-2 transition-opacity duration-100',
-                userOwnsScroll && 'opacity-0',
-            )}
-            style={{ transform: 'translateY(calc(-1 * var(--chat-floating-panel-clearance, 0px)))' }}
-        >
-            <div className="chat-input-column">
-                <div
-                    ref={onStatusOverlayNode}
-                    className={cn(
-                        '[&:not(:has(*))]:hidden',
-                        userOwnsScroll ? 'pointer-events-none' : 'pointer-events-auto',
-                    )}
-                >
-                    <StatusRowContainer />
-                </div>
-            </div>
+}> = ({ userOwnsScroll, onStatusOverlayNode }) => (
+    <div
+        ref={onStatusOverlayNode}
+        className={cn(
+            'oc-composer-status pointer-events-none absolute bottom-full inset-x-0 transition-opacity duration-100',
+            userOwnsScroll && 'opacity-0',
+        )}
+    >
+        <div ref={registerFloatingPanelClearanceReader} className={cn(
+            'chat-input-column pb-2 empty:hidden',
+            '[transform:translateY(calc(-1*var(--chat-floating-panel-clearance,0px)))]',
+            !userOwnsScroll && '[&_button]:pointer-events-auto',
+        )}>
+            <StatusRowContainer />
         </div>
     </div>
 );
@@ -174,6 +159,10 @@ export const ComposerSlot: React.FC<{
     const keepComposerMounted = useSlotHasComposerRecording(recordingSlot);
     const dockable = isMobile && !isCapacitorApp();
     const composerDock = useComposerDockHost(floatingComposer ? scrollNode : null);
+    const status = showRiders ? (
+        <ComposerStatus userOwnsScroll={userOwnsScroll} onStatusOverlayNode={onStatusOverlayNode} />
+    ) : null;
+    const statusMovesWithForm = dockable && !promptReadOnly;
     const chatInput = (
         <ComposerRecordingSlotContext.Provider value={recordingSlot}>
             <ComposerPromptReadOnlyContext.Provider value={promptReadOnly}>
@@ -206,13 +195,14 @@ export const ComposerSlot: React.FC<{
             )}
         >
             {showRiders && (
-                <ComposerRiders
-                    showScrollToBottom={showScrollToBottom}
-                    sessionIsWorking={sessionIsWorking}
-                    onResumeToLatest={onResumeToLatest}
-                    userOwnsScroll={userOwnsScroll}
-                    onStatusOverlayNode={onStatusOverlayNode}
-                />
+                <div className="oc-composer-riders absolute bottom-full inset-x-0" data-composer-riders="true">
+                    <ScrollToBottomButton
+                        visible={showScrollToBottom}
+                        working={sessionIsWorking}
+                        onClick={onResumeToLatest}
+                    />
+                    {!statusMovesWithForm && status}
+                </div>
             )}
             {promptReadOnly && messageSelectionActive && currentSessionId ? (
                 <div className="chat-input-column w-full pb-4">
@@ -239,7 +229,10 @@ export const ComposerSlot: React.FC<{
                 <>
                     <div ref={composerDock.attachAnchor} className="contents" />
                     {!promptReadOnly || keepComposerMounted ? createPortal(
-                        <ComposerDockContext.Provider value={composerDock.dock}>{chatInput}</ComposerDockContext.Provider>,
+                        <ComposerDockContext.Provider value={composerDock.dock}>
+                            {statusMovesWithForm && status}
+                            {chatInput}
+                        </ComposerDockContext.Provider>,
                         composerDock.host,
                     ) : null}
                 </>

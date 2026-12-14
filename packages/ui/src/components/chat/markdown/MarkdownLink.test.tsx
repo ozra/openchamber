@@ -23,6 +23,7 @@ globalThis.fetch = async (input) => {
 };
 
 const { MarkdownContent } = await import('../MarkdownRendererImpl');
+const { ChatFileActionContext } = await import('../chatFileEditor/chatFileActionContext');
 const { I18nProvider } = await import('@/lib/i18n');
 const { useUIStore } = await import('@/stores/useUIStore');
 const host = document.createElement('div');
@@ -57,6 +58,33 @@ test('local href clicks prevent browser navigation and open decoded files throug
     expect(useUIStore.getState().pendingFileFocusPath).toBe(path);
     const panel = useUIStore.getState().contextPanelByDirectory['/repo'];
     expect(panel.tabs.find((tab) => tab.id === panel.activeTabId)?.targetPath).toBe(path);
+  }
+});
+
+test('editing sends local paths only after activation, without probing or reinterpreting external links', async () => {
+  const opened: string[] = [];
+  const requests: string[] = [];
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    requests.push(String(input));
+    return previous(input, init);
+  };
+  try {
+    await act(async () => root.render(<I18nProvider>
+      <ChatFileActionContext.Provider value={path => opened.push(path)}>
+        <MarkdownContent content={'[edit](src/my%20file.ts#L12) `/outside/note.md:8` [`local.md`](https://example.test/)'} directory="/repo" />
+      </ChatFileActionContext.Provider>
+    </I18nProvider>));
+    expect(requests.filter(url => url.includes('/fs/'))).toEqual([]);
+    expect(opened).toEqual([]);
+    expect(host.querySelector('a[href^="https"] [data-openchamber-file-link]')).toBeNull();
+    await act(async () => {
+      host.querySelector('a')?.click();
+      host.querySelector('code')?.click();
+    });
+    expect(opened).toEqual(['src/my file.ts', '/outside/note.md']);
+  } finally {
+    globalThis.fetch = previous;
   }
 });
 

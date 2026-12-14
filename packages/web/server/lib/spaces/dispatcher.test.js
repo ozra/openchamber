@@ -580,6 +580,7 @@ describe('space dispatcher', () => {
       ['/git/worktrees', 'refused_across_boundary'],
       ['/git/integrate/merge', 'refused_across_boundary'],
       ['/session/ses_1/move', 'refused_across_boundary'],
+      ['/instruction-viewer/ses_1', 'refused_across_boundary'],
       ['/Config/settings', 'host_only_route'],
       ['/Preview/proxy/3000/', 'refused_across_boundary'],
     ];

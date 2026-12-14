@@ -6,6 +6,7 @@ This module owns shared Markdown parsing, sanitization, presentation, code highl
 
 ## Invariants
 
+- Only a live transcript provides the file editing action. Shared Markdown and exports do not infer a session from selection. External URLs and extension actions keep their targets even if the label resembles a filename. Editing resolves the exact reference on the server after activation, without probing for similar basenames. CodeMirror uses LF internally; saves restore the file's line ending.
 - File-reference caches shared across renderers contain lexical matches only. Resolution, existence checks and code-path annotations remain bound to the active runtime and directory; plugin lookups are synchronous and start no filesystem work. Pending confirmations coalesce, but negative results expire through the confirmation layer so newly created files can resolve.
 - Mobile file taps retain text selection and native inline-code sizing. Adding `role="button"` makes code unselectable and applies the 36px mobile control height; surrounding links, buttons and disclosures retain their own clicks.
 - A delayed mobile file confirmation checks that the session and directory still match before opening the Files drawer. Ambiguous matches remain distinct from missing files. The drawer opens on Files so the staged file is visible.

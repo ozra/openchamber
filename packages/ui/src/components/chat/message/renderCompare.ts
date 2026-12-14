@@ -121,6 +121,8 @@ const areRenderRelevantMessageInfoEqual = (left: Message, right: Message): boole
 
   return left.id === right.id
     && left.role === right.role
+    && (left.role !== 'synthetic' || right.role !== 'synthetic'
+      || (left.text === right.text && left.description === right.description))
     && left.sessionID === right.sessionID
     && (left.role !== 'assistant' || right.role !== 'assistant' || left.error === right.error)
     && (left as { finish?: unknown }).finish === (right as { finish?: unknown }).finish

@@ -14,6 +14,7 @@ export interface ToolPartProps {
     onShowPopup?: (content: ToolPopupContent) => void;
     animateTailText?: boolean;
     failureReason?: string;
+    labelColor?: string;
 }
 
 export type ToolRowHeader = {

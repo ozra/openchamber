@@ -1,5 +1,6 @@
 import React from 'react';
 import { SessionRecapNote } from '@/components/chat/SessionRecapSpacer';
+import { ChatFileActions } from '@/components/chat/chatFileEditor/ChatFileActions';
 import type { Message, Part } from '@/lib/opencode/model';
 import { ChatColumnSessionContext, type ChatColumnSession } from '../chatColumnSession';
 import { ChatTranscriptContext } from './ChatTranscriptContext';
@@ -241,28 +242,29 @@ export const ChatViewport = React.memo(({
                     >
                         <ChatTranscriptContext.Provider value={tableExpansion}>
                             <ChatColumnSessionContext.Provider value={session}>
-                                <MessageList
-                                    key={currentSessionKey}
-                                    ref={messageListRef}
-                                    sessionKey={currentSessionId}
-                                    messages={renderedMessages}
-                                    sessionIsWorking={sessionIsWorking}
-                                    activeStreamingMessageId={streamingMessageId}
-                                    activeStreamingPhase={activeStreamingPhase}
-                                    retryOverlay={retryOverlay}
-                                    isLoadingOlder={isLoadingOlder}
-                                    scrollToBottom={scrollToBottom}
-                                    endPinningReleased={endPinningReleased}
-                                    directory={directory}
-                                    registerList={registerSessionList}
-                                    composerOverlayHeight={0}
-                                    onIsAtEndChange={onIsAtEndChange}
-                                    onListMetricsChange={onListMetricsChange}
-                                    onTimelineDataChange={onTimelineDataChange}
-                                    listHeader={listHeader}
-                                    listFooter={listFooter}
-                                    scrollContainerProps={scrollContainerProps}
-                                />
+                                <ChatFileActions key={currentSessionKey} sessionID={currentSessionId}>
+                                    <MessageList
+                                        ref={messageListRef}
+                                        sessionKey={currentSessionId}
+                                        messages={renderedMessages}
+                                        sessionIsWorking={sessionIsWorking}
+                                        activeStreamingMessageId={streamingMessageId}
+                                        activeStreamingPhase={activeStreamingPhase}
+                                        retryOverlay={retryOverlay}
+                                        isLoadingOlder={isLoadingOlder}
+                                        scrollToBottom={scrollToBottom}
+                                        endPinningReleased={endPinningReleased}
+                                        directory={directory}
+                                        registerList={registerSessionList}
+                                        composerOverlayHeight={0}
+                                        onIsAtEndChange={onIsAtEndChange}
+                                        onListMetricsChange={onListMetricsChange}
+                                        onTimelineDataChange={onTimelineDataChange}
+                                        listHeader={listHeader}
+                                        listFooter={listFooter}
+                                        scrollContainerProps={scrollContainerProps}
+                                    />
+                                </ChatFileActions>
                             </ChatColumnSessionContext.Provider>
                         </ChatTranscriptContext.Provider>
                     </KeepAlive>
@@ -295,7 +297,8 @@ export const ChatViewport = React.memo(({
                     ) : null}
                     {showingTranscript && showPromptNavigator && chatRailKind === 'timeline' && promptTurnIds.length > 0 ? (
                         <TimelineRail
-                            key={`timeline-rail:${currentSessionKey}`}
+                            key={`timeline-rail:${isMobile ? 'mobile' : 'desktop'}:${currentSessionKey}`}
+                            isMobile={isMobile}
                             listRef={messageListRef}
                             scrollRef={scrollRef}
                             activeTurnId={railActiveTurnId}

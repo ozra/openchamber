@@ -483,14 +483,6 @@
       "scope": "profile",
       "perSurface": true
     },
-    "promptNavigatorEnabled": {
-      "scope": "profile",
-      "perSurface": true
-    },
-    "chatRailKind": {
-      "scope": "profile",
-      "perSurface": true
-    },
     "conversationMapVisibility": {
       "scope": "profile",
       "perSurface": true
@@ -528,6 +520,15 @@
       "scope": "profile"
     },
     "showTurnChangedFiles": {
+      "scope": "profile"
+    },
+    "showInstructionHistory": {
+      "scope": "profile"
+    },
+    "allowChatFileEditing": {
+      "scope": "profile"
+    },
+    "allowPrivilegedChatFileEditing": {
       "scope": "profile"
     },
     "toolJsonViewMode": {
@@ -1028,6 +1029,14 @@
       "local": true
     },
     "contextZoneExpandedChatSizes": {
+      "scope": "device",
+      "local": true
+    },
+    "chatRailKind": {
+      "scope": "device",
+      "local": true
+    },
+    "promptNavigatorEnabled": {
       "scope": "device",
       "local": true
     },

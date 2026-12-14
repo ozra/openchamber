@@ -3,7 +3,7 @@ import React from 'react';
 import { Icon } from '@/components/icon/Icon';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import { afterDelay } from '@/lib/timing/afterDelay';
-import { getToolLabelColorVar } from '@/lib/toolHelpers';
+import { conversationColor, toolColor } from '@/lib/conversationColors';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
 
@@ -26,7 +26,7 @@ import {
     type RailMetrics,
     type RailRowGeometry,
 } from './layoutRailSpans';
-import { laneOfKind, projectRailSpans, type RailLane, type RailSpan, type RailSpanKind } from './projectRailSpans';
+import { isPromptKind, laneOfKind, projectRailSpans, type RailLane, type RailSpan, type RailSpanKind } from './projectRailSpans';
 import { createRailFrameScheduler, flashMessageWhenShown } from './railScheduling';
 import { observeRailSurface } from './railSurface';
 
@@ -34,9 +34,11 @@ export type TimelineRailMessageTarget = {
     turnId: string | null;
     messageId: string;
     reasoning: boolean;
+    instructionId?: string;
 };
 
 type TimelineRailProps = {
+    isMobile: boolean;
     listRef: React.RefObject<MessageListHandle | null>;
     scrollRef: React.RefObject<HTMLDivElement | null>;
     activeTurnId: string | null;
@@ -60,24 +62,16 @@ const CARD_HIDE_DELAY_MS = 160;
 
 const KIND_LABEL_KEYS = {
     user: 'chat.timelineRail.kind.user',
-    agent: 'chat.timelineRail.kind.agent',
+    delegated: 'chat.timelineRail.kind.user',
+    response: 'chat.questionCard.yourAnswer',
+    assistant: 'chat.timelineRail.kind.agent',
     reasoning: 'chat.timelineRail.kind.reasoning',
     system: 'chat.timelineRail.kind.system',
 } satisfies Record<Exclude<RailSpanKind, 'tool'>, I18nKey>;
 
-const spanColor = (span: RailSpan): string => {
-    switch (span.kind) {
-        case 'user':
-        case 'agent':
-            return 'var(--surface-foreground)';
-        case 'reasoning':
-            return 'var(--tools-label-thinking, var(--tools-title))';
-        case 'tool':
-            return getToolLabelColorVar(span.toolName ?? '');
-        case 'system':
-            return 'var(--timeline-rail-system)';
-    }
-};
+const spanColor = (span: RailSpan): string => span.toolName
+    ? toolColor(span.toolName)
+    : span.classKey === 'tools.execute.shell' ? toolColor('shell') : conversationColor(span.classKey);
 
 const lanePitch = (metrics: RailMetrics): number => metrics.spanWidth + metrics.laneGap;
 const lanesWidth = (metrics: RailMetrics): number => lanePitch(metrics) * 2 + metrics.spanWidth;
@@ -85,7 +79,7 @@ const laneOffset = (metrics: RailMetrics, lane: RailLane): number => LANES_BY_IN
 
 const readRootFontPx = (): number => Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
 
-const readMetrics = (): RailMetrics => resolveRailMetrics(readRootFontPx(), window.devicePixelRatio);
+const readMetrics = (isMobile: boolean): RailMetrics => resolveRailMetrics(readRootFontPx(), window.devicePixelRatio, isMobile);
 
 const isSameMetrics = (a: RailMetrics, b: RailMetrics): boolean => (
     a.spanWidth === b.spanWidth && a.laneGap === b.laneGap && a.minLength === b.minLength && a.maxLength === b.maxLength
@@ -93,39 +87,27 @@ const isSameMetrics = (a: RailMetrics, b: RailMetrics): boolean => (
     && a.hairline === b.hairline
 );
 
-const isLiftedKind = (kind: RailSpanKind): boolean => kind === 'tool' || kind === 'reasoning';
-
-type SpanStyle = React.CSSProperties & { '--rail-span-color'?: string };
-
-const SPAN_PAINT = 'var(--rail-span-paint, var(--rail-span-color))';
-const LIFT_CLASS = 'supports-[color:oklch(from_red_max(l,0.5)_c_h)]:[--rail-span-paint:oklch(from_var(--rail-span-color)_max(l,var(--timeline-rail-min-lightness,0))_c_h)]';
-
-const spanStyle = (placed: PlacedRailSpan, metrics: RailMetrics): SpanStyle => {
+const spanStyle = (placed: PlacedRailSpan, metrics: RailMetrics): React.CSSProperties => {
     const color = spanColor(placed.span);
-    const dash = metrics.spanWidth / 2;
     const { kind } = placed.span;
     return {
         top: placed.top,
         height: placed.length,
         insetInlineStart: laneOffset(metrics, laneOfKind(kind)),
         width: metrics.spanWidth,
-        '--rail-span-color': color,
-        background: kind === 'system'
-            ? `repeating-linear-gradient(to bottom, ${SPAN_PAINT} 0 ${dash}px, transparent ${dash}px ${dash * 2}px)`
-            : SPAN_PAINT,
-        boxShadow: `0 0 0 ${metrics.hairline}px color-mix(in srgb, ${SPAN_PAINT} 45%, var(--surface-background))`,
+        background: color,
+        boxShadow: `0 0 0 ${metrics.hairline}px color-mix(in srgb, ${color} 45%, var(--surface-background))`,
     };
 };
 
-const overflowMarkerStyle = (placed: PlacedRailSpan, metrics: RailMetrics): SpanStyle => {
+const overflowMarkerStyle = (placed: PlacedRailSpan, metrics: RailMetrics): React.CSSProperties => {
     const dot = Math.max(metrics.laneGap, metrics.spanWidth / 2);
     return {
-        '--rail-span-color': spanColor(placed.span),
         top: placed.top + placed.length + metrics.laneGap,
         height: dot * 5,
         insetInlineStart: laneOffset(metrics, laneOfKind(placed.span.kind)) + (metrics.spanWidth - dot) / 2,
         width: dot,
-        backgroundImage: `radial-gradient(circle, ${SPAN_PAINT} 45%, transparent 55%)`,
+        backgroundImage: `radial-gradient(circle, ${spanColor(placed.span)} 45%, transparent 55%)`,
         backgroundSize: `${dot}px ${dot * 1.5}px`,
     };
 };
@@ -178,16 +160,14 @@ const isSamePlacement = (previous: readonly PlacedRailSpan[], next: readonly Pla
 type RailSpanMarkProps = {
     id: string;
     label: string;
-    style: SpanStyle;
-    lifted: boolean;
-    loud: boolean;
-    overflowStyle: SpanStyle | undefined;
+    style: React.CSSProperties;
+    overflowStyle: React.CSSProperties | undefined;
     failedStyle: React.CSSProperties | undefined;
     selected: boolean;
     current: boolean;
 };
 
-const RailSpanMark = React.memo(function RailSpanMark({ id, label, style, lifted, loud, overflowStyle, failedStyle, selected, current }: RailSpanMarkProps) {
+const RailSpanMark = React.memo(function RailSpanMark({ id, label, style, overflowStyle, failedStyle, selected, current }: RailSpanMarkProps) {
     return (
         <>
             <div
@@ -198,22 +178,16 @@ const RailSpanMark = React.memo(function RailSpanMark({ id, label, style, lifted
                 aria-label={label}
                 className={cn(
                     'absolute rounded-full transition-opacity duration-150',
-                    loud
-                        ? 'opacity-100 group-data-[dimmed=true]/lanes:opacity-47'
-                        : 'opacity-[var(--timeline-rail-rest-opacity,0.85)] group-data-[dimmed=true]/lanes:opacity-[calc(var(--timeline-rail-rest-opacity,0.85)*0.47)]',
+                    'opacity-100 group-data-[dimmed=true]/lanes:opacity-47',
                     'aria-selected:z-10 aria-selected:!opacity-100',
                     'aria-selected:[outline:var(--rail-ring)_solid_var(--surface-foreground)] aria-selected:[outline-offset:var(--rail-ring)]',
-                    lifted && LIFT_CLASS,
                 )}
                 style={style}
             />
             {overflowStyle ? (
                 <div
                     aria-hidden="true"
-                    className={cn(
-                        'absolute opacity-[var(--timeline-rail-rest-opacity,0.85)] transition-opacity duration-150 group-data-[dimmed=true]/lanes:opacity-[calc(var(--timeline-rail-rest-opacity,0.85)*0.47)]',
-                        lifted && LIFT_CLASS,
-                    )}
+                    className="absolute transition-opacity duration-150 group-data-[dimmed=true]/lanes:opacity-47"
                     style={overflowStyle}
                 />
             ) : null}
@@ -229,6 +203,7 @@ const RailSpanMark = React.memo(function RailSpanMark({ id, label, style, lifted
 });
 
 export function TimelineRail({
+    isMobile,
     listRef,
     scrollRef,
     activeTurnId,
@@ -250,7 +225,7 @@ export function TimelineRail({
     const [placed, setPlaced] = React.useState<PlacedRailSpan[]>([]);
     const placedRef = React.useRef(placed);
     placedRef.current = placed;
-    const [metrics, setMetrics] = React.useState(readMetrics);
+    const [metrics, setMetrics] = React.useState(() => readMetrics(isMobile));
     const metricsRef = React.useRef(metrics);
     metricsRef.current = metrics;
     const [mapMetrics, setMapMetrics] = React.useState(() => resolveConversationMapMetrics(readRootFontPx()));
@@ -329,7 +304,7 @@ export function TimelineRail({
         const node = scrollRef.current;
         const track = trackRef.current;
         if (!layout || !node || !track) return;
-        const nextMetrics = readMetrics();
+        const nextMetrics = readMetrics(isMobile);
         if (!isSameMetrics(metricsRef.current, nextMetrics)) {
             metricsRef.current = nextMetrics;
             setMetrics(nextMetrics);
@@ -357,7 +332,7 @@ export function TimelineRail({
         }
         focusKeyboardRail(next);
         updateFrame();
-    }, [focusKeyboardRail, listRef, scrollRef, updateFrame]);
+    }, [focusKeyboardRail, isMobile, listRef, scrollRef, updateFrame]);
 
     const layoutScheduler = React.useMemo(() => createRailFrameScheduler(refreshLayout, LAYOUT_MIN_INTERVAL_MS), [refreshLayout]);
     const frameScheduler = React.useMemo(() => createRailFrameScheduler(updateFrame), [updateFrame]);
@@ -455,18 +430,43 @@ export function TimelineRail({
     const selectSpan = React.useCallback((index: number) => {
         const target = placedRef.current[index]?.span;
         if (!target) return;
+        const instructionId = target.classKey.startsWith('instructions') ? target.partId : undefined;
         if (target.opensTurn && target.turnId) onSelectTurn(target.turnId);
-        else onSelectMessage({ turnId: target.turnId, messageId: target.messageId, reasoning: target.kind === 'reasoning' });
+        else onSelectMessage({
+            turnId: target.turnId, messageId: target.messageId, reasoning: target.kind === 'reasoning',
+            instructionId,
+        });
         const scroller = scrollRef.current;
         if (scroller) {
             cancelFlashRef.current?.();
-            cancelFlashRef.current = flashMessageWhenShown(scroller, target.messageId);
+            cancelFlashRef.current = flashMessageWhenShown(scroller, target.messageId, instructionId);
         }
         cancelShow();
         setHighlightedIndex(null);
         closeKeyboardNav();
         trackRef.current?.blur();
     }, [cancelShow, closeKeyboardNav, onSelectMessage, onSelectTurn, scrollRef]);
+
+    const scrub = React.useRef<{ pointerId: number; spanId?: string } | null>(null);
+    const scrubTo = (event: React.PointerEvent<HTMLDivElement>) => {
+        const gesture = scrub.current;
+        if (!gesture || gesture.pointerId !== event.pointerId) return;
+        const index = spanIndexAt(event.clientX, event.clientY);
+        const span = placedRef.current[index]?.span;
+        if (!span || span.spanId === gesture.spanId) return;
+        gesture.spanId = span.spanId;
+        selectSpan(index);
+    };
+    const startScrub = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0 || !event.isPrimary || scrub.current) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        scrub.current = { pointerId: event.pointerId };
+        scrubTo(event);
+    };
+    const endScrub = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (scrub.current?.pointerId === event.pointerId) scrub.current = null;
+    };
 
     const handleMouseDown = React.useCallback((event: React.MouseEvent<HTMLDivElement>) => {
         event.preventDefault();
@@ -489,7 +489,7 @@ export function TimelineRail({
         const moveTo = (index: number) => setHighlightedIndex(Math.max(0, Math.min(spans.length - 1, index)));
         const findPrompt = (step: 1 | -1): number => {
             for (let index = current + step; index >= 0 && index < spans.length; index += step) {
-                if (spans[index].span.kind === 'user') return index;
+                if (isPromptKind(spans[index].span.kind)) return index;
             }
             return current;
         };
@@ -531,9 +531,17 @@ export function TimelineRail({
         closeKeyboardNav();
     }, [cancelShow, closeKeyboardNav]);
 
-    const kindLabel = React.useCallback((span: RailSpan): string => (
-        span.kind === 'tool' ? span.toolName ?? '' : t(KIND_LABEL_KEYS[span.kind])
-    ), [t]);
+    const kindLabel = React.useCallback((span: RailSpan): string => {
+        if (span.kind === 'tool') return span.toolName ?? '';
+        switch (span.classKey.split('.')[0]) {
+            case 'instructions': return t('chat.timelineRail.kind.instructions');
+            case 'delegation': return t('chat.timelineRail.kind.delegation');
+            case 'session': return t('chat.timelineRail.kind.session');
+            case 'automation': return t('chat.timelineRail.kind.automation');
+            case 'integration': return t('chat.timelineRail.kind.integration');
+            default: return t(KIND_LABEL_KEYS[span.kind]);
+        }
+    }, [t]);
     const emptyPreviewLabel = t('chat.timeline.noTextContent');
     const loadEarlierLabel = t('chat.history.loadOlder');
     const highlighted = highlightedIndex !== null ? placed[highlightedIndex] : undefined;
@@ -544,9 +552,7 @@ export function TimelineRail({
         id: optionId(entry.span),
         label: t('chat.timelineRail.spanLabel', { kind: kindLabel(entry.span), preview: entry.span.preview || emptyPreviewLabel }),
         style: spanStyle(entry, metrics),
-        lifted: isLiftedKind(entry.span.kind),
-        loud: entry.span.kind === 'system',
-        overflowStyle: entry.overflows ? overflowMarkerStyle(entry, metrics) : undefined,
+        overflowStyle: entry.overflows && entry.span.kind !== 'system' ? overflowMarkerStyle(entry, metrics) : undefined,
         failedStyle: entry.span.toolFailed ? failedMarkerStyle(entry, metrics) : undefined,
     })), [emptyPreviewLabel, kindLabel, metrics, optionId, placed, t]);
     const lanesStyle = React.useMemo<React.CSSProperties & Record<'--rail-ring', string>>(() => ({
@@ -558,28 +564,29 @@ export function TimelineRail({
         boxes: conversationMapShowsBoxes(conversationMapVisibility, mapRoom, mapExtentMetrics),
         blanketWidth: conversationMapBlanketWidth(conversationMapVisibility, mapRoom, mapExtentMetrics),
     }), [conversationMapVisibility, mapExtentMetrics, mapRoom]);
-    const showMapBoxes = (railHovered || highlighted !== undefined) && mapLayer.boxes && placed.length > 0;
+    const showMapBoxes = !isMobile && (railHovered || highlighted !== undefined) && mapLayer.boxes && placed.length > 0;
     const mapBlanketWidth = showMapBoxes ? mapLayer.blanketWidth : null;
 
     return (
         <nav
-            ref={observeRoom}
+            ref={isMobile ? undefined : observeRoom}
             aria-label={t('chat.timelineRail.aria')}
             className="pointer-events-none absolute inset-y-3 z-20 flex flex-col items-end"
-            style={{ insetInlineEnd: GUTTER_END_OFFSET_PX }}
+            style={{ insetInlineEnd: isMobile ? 'var(--timeline-rail-scrollbar)' : GUTTER_END_OFFSET_PX }}
         >
             {canLoadEarlier ? (
                 <button
                     type="button"
                     tabIndex={-1}
                     className={cn(
-                        'pointer-events-auto mb-1.5 flex size-5 shrink-0 items-center justify-center rounded-full',
+                        'pointer-events-auto mb-1.5 flex shrink-0 items-center justify-center rounded-full',
+                        isMobile ? 'size-[var(--timeline-rail-touch-width)]' : 'size-5',
                         'text-muted-foreground transition-colors',
                         'hover:bg-interactive-hover/60 hover:text-foreground',
                         isLoadingOlder ? 'cursor-wait opacity-70' : undefined,
                     )}
                     aria-label={loadEarlierLabel}
-                    title={loadEarlierLabel}
+                    title={isMobile ? undefined : loadEarlierLabel}
                     disabled={isLoadingOlder}
                     onClick={(event) => {
                         event.stopPropagation();
@@ -596,21 +603,31 @@ export function TimelineRail({
             <div
                 ref={attachTrack}
                 role="listbox"
+                aria-label={isMobile ? t('chat.timelineRail.aria') : undefined}
                 tabIndex={-1}
                 aria-activedescendant={highlighted ? optionId(highlighted.span) : undefined}
-                className="pointer-events-auto relative min-h-0 flex-1 cursor-default outline-none"
-                style={{ width: isNarrowGutter ? lanesWidth(metrics) : `${GUTTER_WIDTH_REM}rem` }}
+                className={cn(
+                    'pointer-events-auto relative min-h-0 flex-1 cursor-default outline-none',
+                    isMobile && 'touch-none select-none [-webkit-touch-callout:none]',
+                )}
+                style={{ width: isMobile ? 'var(--timeline-rail-touch-width)' : isNarrowGutter ? lanesWidth(metrics) : `${GUTTER_WIDTH_REM}rem` }}
                 onMouseDown={handleMouseDown}
-                onMouseMove={handlePointerMove}
-                onMouseLeave={handlePointerLeave}
-                onClick={handleClick}
+                onMouseMove={isMobile ? undefined : handlePointerMove}
+                onMouseLeave={isMobile ? undefined : handlePointerLeave}
+                onClick={isMobile ? undefined : handleClick}
+                onContextMenu={isMobile ? (event) => event.preventDefault() : undefined}
+                onPointerDown={isMobile ? startScrub : undefined}
+                onPointerMove={isMobile ? scrubTo : undefined}
+                onPointerUp={isMobile ? endScrub : undefined}
+                onPointerCancel={isMobile ? endScrub : undefined}
+                onLostPointerCapture={isMobile ? endScrub : undefined}
                 onKeyDown={handleKeyDown}
                 onBlur={handleBlur}
             >
                 <div
                     ref={lanesRef}
                     data-dimmed={highlighted ? 'true' : undefined}
-                    className="group/lanes pointer-events-none absolute inset-y-0 inset-e-0"
+                    className={cn('group/lanes pointer-events-none absolute inset-y-0', isMobile ? 'inset-x-0 mx-auto' : 'inset-e-0')}
                     style={lanesStyle}
                 >
                     {marks.map((mark, index) => (
@@ -619,8 +636,6 @@ export function TimelineRail({
                             id={mark.id}
                             label={mark.label}
                             style={mark.style}
-                            lifted={mark.lifted}
-                            loud={mark.loud}
                             overflowStyle={mark.overflowStyle}
                             failedStyle={mark.failedStyle}
                             selected={index === highlightedIndex}
@@ -636,7 +651,7 @@ export function TimelineRail({
                         'border border-[var(--surface-foreground)]/30 bg-[var(--surface-foreground)]/[0.06]',
                     )}
                     style={{
-                        insetInlineEnd: -metrics.laneGap,
+                        insetInlineEnd: isMobile ? `calc(50% - ${lanesWidth(metrics) / 2 + metrics.laneGap}px)` : -metrics.laneGap,
                         width: lanesWidth(metrics) + metrics.laneGap * 2,
                     }}
                 />
@@ -658,7 +673,7 @@ export function TimelineRail({
                         emptyPreviewLabel={emptyPreviewLabel}
                     />
                 ) : null}
-                {highlighted ? (
+                {!isMobile && highlighted ? (
                     <div
                         aria-hidden="true"
                         className={cn(

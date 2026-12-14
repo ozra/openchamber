@@ -7,6 +7,7 @@ import { applyRetryOverlay } from '../lib/turns/applyRetryOverlay';
 import { streamPerfMeasure } from '@/stores/utils/streamDebug';
 import type { ChatMessageEntry } from '../lib/turns/types';
 import type { RetryOverlay } from './types';
+import { useInstructionHistory } from '@/hooks/useInstructionHistory';
 
 export const useDisplayMessages = (
     messages: ChatMessageEntry[],
@@ -15,6 +16,7 @@ export const useDisplayMessages = (
     retryOverlay: RetryOverlay | null,
 ) => {
     const runningSubagentRuns = useRunningSubagentRuns(sessionKey, directory);
+    const { project, baseline } = useInstructionHistory(sessionKey, messages);
 
     const baseDisplayMessages = React.useMemo(() => streamPerfMeasure('ui.message_list.base_display_ms', () => {
         const timeline = withRunningSubagentRuns(messages, runningSubagentRuns);
@@ -35,20 +37,24 @@ export const useDisplayMessages = (
                 }
                 seenIds.add(messageId);
             }
-            dedupedMessages.push(getNormalizedMessageForDisplay(
+            const normalized = getNormalizedMessageForDisplay(
                 typeof messageId === 'string' ? latestById.get(messageId) ?? message : message,
-            ));
+            );
+            const instructions = project?.(normalized);
+            if (instructions) dedupedMessages.push(...instructions);
+            else dedupedMessages.push(normalized);
         }
 
         return attachSyntheticContext(dedupedMessages);
-    }), [messages, runningSubagentRuns]);
+    }), [messages, runningSubagentRuns, project]);
 
     const displayMessages = React.useMemo(() => streamPerfMeasure('ui.message_list.retry_overlay_ms', () => {
-        return applyRetryOverlay(
+        const display = applyRetryOverlay(
             baseDisplayMessages,
             retryOverlay?.sessionId === sessionKey ? retryOverlay : null,
         );
-    }), [baseDisplayMessages, retryOverlay, sessionKey]);
+        return baseline ? baseline(display) : display;
+    }), [baseDisplayMessages, retryOverlay, sessionKey, baseline]);
 
     return { baseDisplayMessages, displayMessages };
 };

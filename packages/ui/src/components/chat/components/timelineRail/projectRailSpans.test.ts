@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { AssistantMessage, Message, Part, UserMessage } from '@/lib/opencode/model';
+import { sessionNoticePart } from '@/lib/opencode/session-notices';
 
 import { projectTurnRecords } from '../../lib/turns/projectTurnRecords';
 import { buildHistoryEntries, type TimelineEntry } from '../../lib/turns/timelineEntries';
 import type { ChatMessageEntry } from '../../lib/turns/types';
-import { laneOfKind, projectRailSpans } from './projectRailSpans';
+import { isPromptKind, laneOfKind, projectRailSpans } from './projectRailSpans';
 
 const user = (id: string, text: string): ChatMessageEntry => {
     const info: UserMessage = { id, sessionID: 's', role: 'user', time: { created: 1 } };
@@ -79,7 +80,7 @@ describe('projectRailSpans', () => {
             ['u1', 'user'],
             ['a1:reasoning:0', 'reasoning'],
             ['a1:call-1', 'tool'],
-            ['a1:text:0', 'agent'],
+            ['a1:text:0', 'assistant'],
         ]);
         for (const span of spans) {
             expect(span.rowKey).toBe('turn:u1');
@@ -124,8 +125,8 @@ describe('projectRailSpans', () => {
 
     test('leaves reasoning out when reasoning traces are hidden', () => {
         const entries = rowsOf([user('u1', 'go'), assistant('a1', [reasoning('a1', 'hmm'), text('a1', 0, 'Done.')])]);
-        expect(projectRailSpans(entries, false).map((span) => span.kind)).toEqual(['user', 'agent']);
-        expect(projectRailSpans(entries, true).map((span) => span.kind)).toEqual(['user', 'reasoning', 'agent']);
+        expect(projectRailSpans(entries, false).map((span) => span.kind)).toEqual(['user', 'assistant']);
+        expect(projectRailSpans(entries, true).map((span) => span.kind)).toEqual(['user', 'reasoning', 'assistant']);
     });
 
     test('tool spans stay unique when a provider repeats a call id across turns', () => {
@@ -137,6 +138,70 @@ describe('projectRailSpans', () => {
         ]), true);
         const ids = spans.map((span) => span.spanId);
         expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    test('keeps the question and one private response on the same message, without a new prompt', () => {
+        const question: Part = {
+            type: 'tool', id: 'q', callID: 'q', sessionID: 's', messageID: 'a', tool: 'opencode.question',
+            state: {
+                status: 'completed', input: { questions: [{ question: 'Choose' }] }, output: 'private',
+                metadata: { answers: [['private', 'other']] }, time: { start: 1, end: 2 },
+            },
+        };
+        const spans = projectRailSpans(rowsOf([user('u', 'go'), assistant('a', [question])]), true);
+        expect(spans.map((span) => span.classKey)).toEqual(['user.prompt', 'interaction.question', 'user.answer']);
+        expect(spans[2]).toMatchObject({ messageId: 'a', turnId: 'u', opensTurn: false, preview: '', kind: 'response' });
+        expect(laneOfKind(spans[2].kind)).toBe('start');
+        expect(JSON.stringify(spans)).not.toContain('private');
+    });
+
+    test('only direct page answers add a response; a reply sent in chat keeps its own prompt', () => {
+        const page = (id: string, reason: string): Part => ({
+            type: 'tool', id, callID: id, sessionID: 's', messageID: 'a', tool: 'openchamber_render',
+            state: {
+                status: 'completed', input: { html: '<p>Choose</p>', awaitAnswer: true }, output: '',
+                metadata: { openchamber: { ok: true, answer: { answered: false, reason } } }, time: { start: 1, end: 2 },
+            },
+        });
+        const spans = projectRailSpans(rowsOf([
+            user('u', 'go'),
+            assistant('a', [page('p1', 'declined'), page('p2', 'ui-not-drawn'), page('p3', 'chat')]),
+            user('u2', 'my reply'),
+        ]), true);
+        expect(spans.filter((span) => span.kind === 'response').map((span) => span.partId)).toEqual(['p1']);
+        expect(spans.filter((span) => isPromptKind(span.kind)).map((span) => span.messageId)).toEqual(['u', 'u2']);
+    });
+
+    test('a delegated prompt remains navigable outside the human lane', () => {
+        const prompt = user('u', 'delegated work');
+        prompt.info.metadata = { openchamber: { promptedBy: { sessionID: 'parent' } } };
+        const [span] = projectRailSpans(rowsOf([prompt]), true);
+        expect(span.classKey).toBe('delegation.prompt');
+        expect(isPromptKind(span.kind)).toBe(true);
+        expect(laneOfKind(span.kind)).toBe('center');
+    });
+
+    test('folded instructions keep their source and target; feedback excludes failed page renders', () => {
+        const parts = [
+            sessionNoticePart(system('i', '').info, { kind: 'instruction', classKey: 'instructions.system.agent', label: 'Agent', text: 'hidden' }, 'a', 'before'),
+            sessionNoticePart(system('f', '').info, { kind: 'lead-answer', answers: [], suggestions: [{ item: 'private', accepted: true }], text: 'private' }, 'a', 'after'),
+            sessionNoticePart(system('p', '').info, { kind: 'page-answer', title: '', outcome: 'ui-not-drawn', summary: '', details: '', text: '' }, 'a', 'after'),
+        ];
+        const spans = projectRailSpans(rowsOf([user('u', 'go'), assistant('a', parts)]), true);
+        expect(spans.map((span) => span.classKey)).toEqual(['user.prompt', 'instructions.system.agent', 'user.feedback', 'interaction.page']);
+        expect(spans[1]).toMatchObject({ partId: 'notice:i', preview: 'Agent' });
+        expect(spans.filter((span) => span.kind === 'response').map((span) => span.preview)).toEqual(['']);
+    });
+
+    test('classifies background results by their origin and keeps compaction separate', () => {
+        const base = { sessionID: 's', time: { created: 1 }, text: 'result' };
+        const messages: ChatMessageEntry[] = [
+            { info: { ...base, role: 'synthetic', id: 'a', metadata: { source: 'subagent', childID: 'child', state: 'completed' } }, parts: [] },
+            { info: { ...base, role: 'synthetic', id: 'b', metadata: { source: 'shell', shellID: 'cmd', state: 'completed' } }, parts: [] },
+            { info: { ...base, role: 'compaction', id: 'c', status: 'completed', reason: 'auto', summary: 'generated' }, parts: [] },
+        ];
+        const spans = projectRailSpans(rowsOf(messages), true);
+        expect(spans.map((span) => span.classKey)).toEqual(['delegation.result', 'tools.execute.shell', 'session.compaction']);
     });
 
     test('reuses the spans of an unchanged row', () => {

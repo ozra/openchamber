@@ -1,4 +1,5 @@
 import type { PlacedRailSpan } from './layoutRailSpans';
+import { isPromptKind } from './projectRailSpans';
 
 export type ConversationMapKind = 'prompt' | 'reply';
 
@@ -43,11 +44,11 @@ const collectEntries = (placed: readonly PlacedRailSpan[]): MapEntry[] => {
     let lastReply: MapEntry | null = null;
     for (let index = 0; index < placed.length; index += 1) {
         const { kind } = placed[index].span;
-        if (kind === 'user') {
+        if (isPromptKind(kind)) {
             if (lastReply) lastReply.leading = true;
             lastReply = null;
             entries.push({ kind: 'prompt', index, leading: true });
-        } else if (kind === 'agent') {
+        } else if (kind === 'assistant') {
             lastReply = { kind: 'reply', index, leading: false };
             entries.push(lastReply);
         }

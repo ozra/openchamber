@@ -11,6 +11,9 @@ import { getIssueLinkKind, getRepositoryIssueLinkProvider, getTrackerItemLinkPro
 import { ProviderIcon } from '@/components/sourceControl/ProviderIcon';
 import { useSourceControlProvider } from '@/lib/source-control/providers/registry';
 import { useOpenAttachment } from './message/useOpenAttachment';
+import { ChatFileAction } from './chatFileEditor/ChatFileActions';
+import { ChatFileActionContext } from './chatFileEditor/chatFileActionContext';
+import { localPathFromFileUrl } from './fileReferenceParser';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { StatusImage } from '@/components/ui/status-image';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
@@ -156,6 +159,21 @@ interface MessageFilesDisplayProps {
 export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, className }: MessageFilesDisplayProps) => {
   const { t } = useI18n();
   const openAttachment = useOpenAttachment(onShowPopup);
+  const edit = React.useContext(ChatFileActionContext);
+
+  const withFileAction = (file: FilePart, tile: React.ReactElement) => {
+    if (!edit || getIssueLinkKind(file) || file.mime === 'application/x-directory') return tile;
+    const path = file.source?.type === 'file' && typeof file.source.path === 'string'
+      ? file.source.path
+      : file.url && /^file:\/\//i.test(file.url) ? localPathFromFileUrl(file.url) : null;
+    if (!path) return tile;
+    return (
+      <div key={tile.key} className={cn('flex items-center gap-1', compact ? 'flex-none snap-start' : 'min-w-0 [&>*:first-child]:min-w-0 [&>*:first-child]:flex-1')}>
+        {tile}
+        <ChatFileAction path={path} />
+      </div>
+    );
+  };
 
   const fileItems = files.filter(f => f.type === 'file' && (f.mime || f.url));
 
@@ -224,7 +242,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
             const open = openTarget
               ? (event: React.MouseEvent) => openAttachment(openTarget, issueLinkKind ? event : undefined)
               : undefined;
-            return (
+            return withFileAction(file,
               <Tooltip key={`attachment-${file.url || file.filename || index}`}>
                 <TooltipTrigger asChild>
                   <button
@@ -283,7 +301,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
         const issueLinkKind = getIssueLinkKind(file);
 
         if (isImage && file.url) {
-          return (
+          return withFileAction(file,
             <div
               key={file.url || `${fileName}-${index}`}
               className="relative aspect-video rounded-lg border border-edge-muted bg-muted/10 overflow-hidden group"
@@ -341,7 +359,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
         const opensInDiagramEditor = filePath && (isDrawioFile(filePath) || isExcalidrawFile(filePath));
 
         if (opensInDiagramEditor) {
-          return (
+          return withFileAction(file,
             <Tooltip key={file.url || `${fileName}-${index}`}>
               <TooltipTrigger asChild>
                 <button
@@ -372,7 +390,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
           );
         }
 
-        return (
+        return withFileAction(file,
           <Tooltip key={file.url || `${fileName}-${index}`}>
             <TooltipTrigger asChild>
               <button

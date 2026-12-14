@@ -9,9 +9,11 @@ mock.module('@/hooks/useEffectiveDirectory', () => ({
 }));
 
 import { ChatSurfaceProvider } from '@/components/chat/ChatSurfaceContext';
+import { conversationColor } from '@/lib/conversationColors';
 import { I18nProvider } from '@/lib/i18n';
 import type { PageAnswerNotice, PullRequestNotice } from '@/lib/opencode/session-notices';
 import { SessionNoticeBlock } from './SessionNoticeBlock';
+import { ChatFileActionContext } from '../chatFileEditor/chatFileActionContext';
 
 const url = 'https://github.com/acme/app/pull/7';
 const notice: PullRequestNotice = {
@@ -79,6 +81,36 @@ describe('SessionNoticeBlock: a pull request wake', () => {
     });
     return notCancelled;
   };
+
+  test('editing a recorded file leaves the disclosure closed and ignores path-looking text', async () => {
+    const opened: string[] = [];
+    const row = { kind: 'instruction', classKey: 'instructions.rules', label: 'AGENTS.md', tokens: 42, text: 'Read /other/AGENTS.md' } as const;
+    await act(async () => root.render(<I18nProvider>
+      <ChatFileActionContext.Provider value={path => opened.push(path)}>
+        <SessionNoticeBlock notice={{ ...row, path: '/first/AGENTS.md' }} blockId="first" />
+        <SessionNoticeBlock notice={{ ...row, path: '/second/AGENTS.md' }} blockId="second" />
+        <SessionNoticeBlock notice={row} blockId="other" />
+        <SessionNoticeBlock notice={{ ...row, path: 'https://example.test/AGENTS.md' }} blockId="remote" />
+      </ChatFileActionContext.Provider>
+    </I18nProvider>));
+    const buttons = host.querySelectorAll('button');
+    expect(buttons.length).toBe(2);
+    expect(opened).toEqual([]);
+    await act(async () => buttons[1].click());
+    expect(opened).toEqual(['/second/AGENTS.md']);
+    expect(host.querySelector('details[open]')).toBeNull();
+    const details = host.querySelector('details')!;
+    const summary = details.querySelector('summary')!;
+    expect(summary.textContent).toContain('≈42 tokens');
+    expect(summary.style.color).toBe(conversationColor('instructions.rules'));
+    await act(async () => {
+      details.open = true;
+    });
+    const body = details.querySelector('pre')!;
+    expect(body.textContent).toBe(row.text);
+    expect(body.closest('summary')).toBeNull();
+    expect(body.style.color).toBe('');
+  });
 
   test('reads as one line of what changed, without the envelope or a way to expand it', () => {
     const text = host.textContent ?? '';
@@ -149,6 +181,7 @@ describe('SessionNoticeBlock: the answer to a page shown with answerLater', () =
     await render({ kind: 'page-answer', title: 'Schema', outcome: 'answered', summary: 'B', details: '```json\n"b"\n```', text: envelope });
     const text = host.textContent ?? '';
     expect(text).toContain('Answer to Schema: B');
+    expect(host.innerHTML).toContain(conversationColor('user.answer'));
     expect(text).not.toContain('openchamber-page-answer');
     expect(host.querySelector('[aria-expanded]')).not.toBeNull();
   });

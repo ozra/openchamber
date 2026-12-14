@@ -107,6 +107,7 @@ export interface Theme {
     syntax: SyntaxColors;
 
     chat?: Record<string, string>;
+    conversation?: Record<string, string>;
     markdown?: Record<string, string>;
     tools?: {
       border?: string;

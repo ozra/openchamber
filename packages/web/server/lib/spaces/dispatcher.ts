@@ -113,6 +113,7 @@ const HOST_ONLY_ROUTES = Object.freeze([
 ]);
 
 const REFUSED_ACROSS_BOUNDARY_ROUTES = Object.freeze([
+  '/api/instruction-viewer',
   '/api/git/worktrees',
   '/api/git/worktree-type',
   '/api/git/integrate',

@@ -7,6 +7,7 @@ import { getMarkdownSyntaxVars } from '../../components/chat/markdown/markdownSy
 import { buildSyntaxTokenRules } from '../shiki/textMateThemeFromAppTheme';
 import { buildVSCodeThemeFromPalette } from './vscode/adapter';
 import { getToolLabelColorVar } from '../toolHelpers';
+import { conversationColor, toolClass, toolColor } from '../conversationColors';
 
 const minimal = {
   metadata: { id: 'minimal', name: 'Minimal', variant: 'dark' as const },
@@ -19,43 +20,69 @@ const minimal = {
   },
 };
 
+function palette(css: string) {
+  const vars = new Map<string, string>();
+  for (const [, name, value] of css.matchAll(/(--[\w-]+): ([^;]+);/g)) vars.set(name, value);
+  return (expression: string) => {
+    for (const [, name] of expression.matchAll(/var\((--[\w-]+)/g)) {
+      if (vars.has(name)) return vars.get(name);
+    }
+    return undefined;
+  };
+}
+
 describe('compact theme definitions', () => {
-  test('preserves Monozrakai tool colours through validation and CSS generation', () => {
-    const theme = themes.find((item) => item.metadata.id === 'monozrakai-dark');
-    expect(theme).toBeDefined();
-    if (!theme) throw new Error('Monozrakai dark preset is missing');
-    expect(themes.some((item) => item.metadata.id === 'monozrakai-light')).toBe(true);
-    const resolved = requireTheme(compactTheme(theme));
-    expect(resolved.colors.tools?.labels?.shell).toBe('#F92672');
-    expect(resolved.colors.tools?.labels?.patch).toBe('#F92672');
-    expect(resolved.colors.tools?.labels?.subagent).toBe('#AE81FF');
-    const css = new CSSVariableGenerator().generate(resolved);
-    expect(css).toContain('--tools-label-shell: #F92672;');
-    expect(css).toContain('--tools-label-thinking: #C8986A;');
-    // A tool the theme does not name (openchamber_web) takes the default.
-    expect(css).toContain('--tools-label-default: #E6DB74;');
-    expect(getToolLabelColorVar('openchamber_web')).toBe('var(--tools-label-openchamber-web, var(--tools-label-default, var(--tools-title)))');
-    // remote_bash runs commands on another host: the red of the other write tools.
-    expect(css).toContain('--tools-label-remote-bash: #F92672;');
-    // The light preset maps the same tool groups to paper inks.
-    const light = themes.find((item) => item.metadata.id === 'monozrakai-light');
-    if (!light) throw new Error('Monozrakai light preset is missing');
-    const lightCss = new CSSVariableGenerator().generate(requireTheme(compactTheme(light)));
-    expect(lightCss).toContain('--tools-label-shell: #B5382B;');
-    expect(lightCss).toContain('--tools-label-default: #8C6410;');
+  for (const [variant, instructions, modify, execute, purple, session, thinking] of [
+    ['dark', '#00FFFF', '#F92672', '#E6DB74', '#AE81FF', '#FD971F', '#C8986A'],
+    ['light', '#0097A7', '#B5382B', '#8C6410', '#6B4688', '#9A4A1F', '#80694F'],
+  ]) test(`Monozrakai ${variant} shares conversation colors after compaction`, () => {
+    const theme = themes.find((item) => item.metadata.id === `monozrakai-${variant}`);
+    if (!theme) throw new Error(`Missing Monozrakai ${variant}`);
+    const color = palette(new CSSVariableGenerator().generate(requireTheme(compactTheme(theme))));
+    for (const name of ['shell', 'bash', 'functions.remote_bash:1', 'execute', 'code']) {
+      expect(color(getToolLabelColorVar(name))).toBe(execute);
+      expect(toolColor(name)).toBe(getToolLabelColorVar(name));
+    }
+    for (const name of ['write', 'edit', 'apply_patch', 'patch']) expect(color(toolColor(name))).toBe(modify);
+    for (const name of ['task', 'subagent']) {
+      expect(toolClass(name)).toBe('delegation.spawn');
+      expect(color(toolColor(name))).toBe(purple);
+    }
+    expect(color(conversationColor('delegation.result'))).toBe(purple);
+    expect(color(toolColor('question'))).toBe(purple);
+    expect(color(conversationColor('assistant.reasoning'))).toBe(thinking);
+    expect(color(conversationColor('instructions.system.agent'))).toBe(instructions);
+    expect(color(conversationColor('instructions.rules.project'))).toBe(instructions);
+    expect(color(conversationColor('session.notice'))).toBe(session);
+    expect(color(conversationColor('user.answer'))).toBe(color(conversationColor('user')));
+  });
+
+  test('conversation overrides inherit by source and fall back to legacy tool labels', () => {
+    const generator = new CSSVariableGenerator();
+    const colors = { ...minimal.colors, tools: { labels: { default: 'gold', remote_bash: 'blue' } } };
+    const legacy = palette(generator.generate(requireTheme({ ...minimal, colors })));
+    expect(legacy(toolColor('remote_bash'))).toBe('blue');
+    expect(legacy(toolColor('openchamber_web'))).toBe('gold');
+    expect(legacy(conversationColor('user.selection'))).toBe('#eeeeee');
+    expect(legacy(conversationColor('instructions.system.agent'))).toBe('#999999');
+    const conversation = { 'tools.execute': 'yellow', 'tools.execute.remote-bash': 'red', instructions: 'cyan', 'instructions.system': 'green' };
+    const custom = palette(generator.generate(requireTheme({ ...minimal, colors: { ...colors, conversation } })));
+    expect(custom(toolColor('remote_bash'))).toBe('red');
+    expect(custom(toolColor('shell'))).toBe('yellow');
+    expect(custom(conversationColor('instructions.system.provider'))).toBe('green');
+    expect(custom(conversationColor('instructions.rules.project'))).toBe('cyan');
+    expect(themeSchema.safeParse({ ...minimal, colors: { ...colors, conversation: { 'bad;key': 'red' } } }).success).toBe(false);
   });
 
   test('the timeline rail rests lighter on light themes unless the theme says otherwise', () => {
     const generator = new CSSVariableGenerator();
     const dark = generator.generate(requireTheme(minimal));
     expect(dark).toContain('--timeline-rail-rest-opacity: 1;');
-    expect(dark).toContain('--timeline-rail-min-lightness: 0;');
     const light = generator.generate(requireTheme({ ...minimal, metadata: { ...minimal.metadata, variant: 'light' } }));
     expect(light).toContain('--timeline-rail-rest-opacity: 0.55;');
-    expect(light).toContain('--timeline-rail-min-lightness: 0.62;');
     const custom = generator.generate(requireTheme({ ...minimal, config: { timelineRail: { restOpacity: 0.7, minLightness: 0.5 } } }));
     expect(custom).toContain('--timeline-rail-rest-opacity: 0.7;');
-    expect(custom).toContain('--timeline-rail-min-lightness: 0.5;');
+    expect(custom).not.toContain('--timeline-rail-min-lightness');
     expect(dark).toContain('--timeline-rail-system: #00FFFF;');
     expect(light).toContain('--timeline-rail-system: #0097A7;');
     const colored = generator.generate(requireTheme({ ...minimal, colors: { ...minimal.colors, timelineRail: { system: '#ff00ff' } } }));

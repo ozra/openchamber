@@ -10,6 +10,7 @@ import { getRelativeFilePath } from '@/lib/path-utils';
 
 import { getApplyPatchFilePath } from './toolDiffUtils';
 import { DiffCount } from '@/components/ui/diff-count';
+import { ChatFileAction } from '@/components/chat/chatFileEditor/ChatFileActions';
 
 type ApplyPatchFileEntry = {
     file: Record<string, unknown>;
@@ -90,9 +91,10 @@ export const ApplyPatchFileButtons = ({
 
     return (
         <>
-            {entries.map((entry) => {
+            {entries.flatMap((entry) => {
                 const hasPerFileDiff = entry.added !== null || entry.removed !== null;
-                const canOpen = onFileClick && entry.file.status !== 'deleted' && entry.file.type !== 'delete';
+                const deleted = entry.file.status === 'deleted' || entry.file.type === 'delete';
+                const canOpen = onFileClick && !deleted;
                 const content = (
                     <>
                         {showFileIcons ? <FileTypeIcon filePath={entry.path} className="h-3.5 w-3.5" /> : null}
@@ -110,7 +112,7 @@ export const ApplyPatchFileButtons = ({
                     </>
                 );
                 const actionLabel = `${openDiffLabel}: ${entry.path}`;
-                return canOpen ? (
+                const fileLabel = canOpen ? (
                     <HoverTooltip key={entry.path} label={actionLabel}>
                         <Button
                             variant="ghost"
@@ -131,6 +133,8 @@ export const ApplyPatchFileButtons = ({
                         {content}
                     </span>
                 );
+                const path = !deleted && getApplyPatchFilePath(entry.file);
+                return path ? [fileLabel, <ChatFileAction key={`edit:${entry.path}`} path={path} />] : [fileLabel];
             })}
         </>
     );

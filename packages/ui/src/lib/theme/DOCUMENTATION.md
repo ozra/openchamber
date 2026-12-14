@@ -42,27 +42,28 @@ retain their exact authored background. Bodies and gutters use the same fill.
 
 For authoring and supported fields, see `docs/CUSTOM_THEMES.md`. Surface semantics belong to `.agents/skills/theme-system/references/tokens-and-examples.md`.
 
-## Tool labels and timeline rail
+## Conversation labels and timeline rail
 
-### Why tool prefix colors share a normalized key
+`colors.conversation` maps dotted keys to colors. `conversationColor` tries the
+full key, each parent, then the theme fallback. For example, an instruction
+can use `instructions.system.agent`, `instructions.system` or `instructions`.
+Other roots are `user`, `assistant`, `delegation`, `tools`, `interaction`,
+`session`, `automation` and `integration`. Session notices fall back to
+`colors.timelineRail.system`. Instruction changes keep their source color.
 
-Theme authors can color built-in and extension tools through the open-ended
-`colors.tools.labels` map. CSS generation and label rendering both normalize
-keys with `normalizeToolLabelKey`: `apply_patch` becomes `apply-patch` and
-`npm.read` becomes `read`. The generator emits only authored labels. A missing
-tool color falls back to `--tools-label-default`, then `--tools-title` or the
-caller's neutral color. Chat tool rows use `--tools-description` to retain their
-quieter text when a theme has no label colors.
+`toolClass` maps tool names to categories. `toolColor` and `getToolLabelColorVar`
+also check the individual tool first. For `functions.remote_bash:1` the order
+is `tools.execute.remote-bash`, `tools.execute`, `tools`, then the legacy
+`colors.tools.labels` entry for `remote-bash` and its `default`. Task and
+subagent launches inherit `delegation.spawn`.
 
-### Why timeline spans rest lighter on light themes
+### Why labels and spans resolve the same CSS variables
 
-Dark ink on a light background reads heavier, so the light variant reduces resting
-opacity and lifts colored tool and thinking spans to a minimum OKLCH lightness.
-The dark variant leaves their intensity unchanged. Themes can override each
-variant's defaults with `config.timelineRail.restOpacity` and `minLightness`,
-both from 0 to 1. System records such as notices, compactions and switches are
-rare and should stand out, so they default to a variant-specific cyan unless the
-theme sets `colors.timelineRail.system`.
+The generator emits only authored conversation keys. CSS resolves the same
+fallback chain on both surfaces when the palette changes. A separate lightness
+adjustment would break that match. `config.timelineRail.minLightness` remains
+valid in older files but has no effect. `config.timelineRail.restOpacity`
+controls the resting rail as a whole.
 
 ## Built-in and imported palettes
 

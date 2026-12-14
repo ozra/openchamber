@@ -45,5 +45,6 @@ export default React.memo(ToolPart, (prev, next) => {
         && prev.alwaysShowActions === next.alwaysShowActions
         && prev.onShowPopup === next.onShowPopup
         && prev.animateTailText === next.animateTailText
+        && prev.labelColor === next.labelColor
         && prev.failureReason === next.failureReason;
 });

@@ -38,6 +38,7 @@ import { MessageSearchSettings } from './MessageSearchSettings';
 import { SessionGoalCheckerField, SessionGoalMaxTurnsField } from './SessionGoalCheckerField';
 import { chatSettingsTabAnchors, useChatSettingsTabStore, type ChatSettingsTab } from './chatSettingsTabs';
 import { ChatRailSettings } from './ChatRailSettings';
+import { ChatInstructionSettings } from './ChatInstructionSettings';
 
 type ChipOption<T extends string> = { id: T; labelKey: I18nKey };
 
@@ -262,6 +263,7 @@ const MessagesTab: React.FC = () => {
             ariaLabel={t('settings.openchamber.visual.field.showTurnChangedFilesAria')}
             settingsItem="chat.changed-files"
           />
+          <ChatInstructionSettings isVSCode={isVSCode} />
         </div>
       </SettingsSection>
 

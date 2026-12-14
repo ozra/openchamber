@@ -147,6 +147,22 @@
       "timestamp": "#6D5C40",
       "divider": "#E9E0CF"
     },
+    "conversation": {
+      "user": "#292318",
+      "assistant.reply": "#292318",
+      "assistant.reasoning": "#80694F",
+      "instructions": "#0097A7",
+      "delegation": "#6B4688",
+      "interaction": "#6B4688",
+      "session": "#9A4A1F",
+      "automation": "#9A4A1F",
+      "integration": "#8C6410",
+      "tools.modify": "#B5382B",
+      "tools.execute": "#8C6410",
+      "tools.read": "#4F6B22",
+      "tools.research": "#2B5A86",
+      "tools.skill": "#6B4688"
+    },
     "tools": {
       "border": "#d0c8b880",
       "icon": "#6D5C40",
@@ -158,14 +174,15 @@
         "lineNumber": "#bfb5a4"
       },
       "labels": {
-        "bash": "#B5382B",
-        "shell": "#B5382B",
+        "bash": "#8C6410",
+        "shell": "#8C6410",
+        "execute": "#8C6410",
         "write": "#B5382B",
         "edit": "#B5382B",
         "multiedit": "#B5382B",
         "apply-patch": "#B5382B",
         "patch": "#B5382B",
-        "remote-bash": "#B5382B",
+        "remote-bash": "#8C6410",
         "todowrite": "#9A4A1F",
         "todoread": "#4F6B22",
         "read": "#4F6B22",
@@ -185,6 +202,7 @@
     }
   },
   "config": {
+    "timelineRail": { "restOpacity": 1 },
     "fonts": {
       "sans": "ui-monospace, \"SFMono-Regular\", \"Menlo\", \"Cascadia Mono\", \"Segoe UI Mono\", monospace",
       "mono": "ui-monospace, \"SFMono-Regular\", \"Menlo\", \"Cascadia Mono\", \"Segoe UI Mono\", monospace",

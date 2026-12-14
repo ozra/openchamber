@@ -17,16 +17,16 @@ export type RailMetrics = { readonly [Key in keyof typeof RAIL_SIZES_REM]: numbe
     readonly hairline: number;
 };
 
-export const resolveRailMetrics = (rootFontPx: number, devicePixelRatio: number): RailMetrics => {
+export const resolveRailMetrics = (rootFontPx: number, devicePixelRatio: number, isMobile = false): RailMetrics => {
     const ratio = devicePixelRatio > 0 ? devicePixelRatio : 1;
     const toPx = (rem: number) => Math.max(1, Math.round(rem * rootFontPx * ratio)) / ratio;
     return {
-        spanWidth: toPx(RAIL_SIZES_REM.spanWidth),
+        spanWidth: toPx(isMobile ? 0.15625 : RAIL_SIZES_REM.spanWidth),
         laneGap: toPx(RAIL_SIZES_REM.laneGap),
         minLength: toPx(RAIL_SIZES_REM.minLength),
         maxLength: toPx(RAIL_SIZES_REM.maxLength),
         hitReach: toPx(RAIL_SIZES_REM.hitReach),
-        lanePenalty: toPx(RAIL_SIZES_REM.lanePenalty),
+        lanePenalty: toPx(isMobile ? 0.0625 : RAIL_SIZES_REM.lanePenalty),
         gapMax: toPx(RAIL_SIZES_REM.gapMax),
         frameMinHeight: toPx(RAIL_SIZES_REM.frameMinHeight),
         hairline: 1 / ratio,

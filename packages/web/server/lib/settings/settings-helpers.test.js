@@ -1038,6 +1038,27 @@ describe('settings registry gate', () => {
     }
     expect(helpers.sanitizeSettingsUpdate({ sidebarShowArchiveButton: 'false' })).toEqual({});
   });
+  it('rejects device rail updates and only accepts boolean editing preferences', () => {
+    const helpers = createTestHelpers();
+    expect(helpers.sanitizeSettingsUpdate({ promptNavigatorEnabled: true, chatRailKind: 'prompt' })).toEqual({});
+    for (const key of ['allowChatFileEditing', 'allowPrivilegedChatFileEditing']) {
+      expect(helpers.sanitizeSettingsUpdate({ [key]: 'true' })).toEqual({});
+      for (const value of [true, false]) {
+        const changes = helpers.sanitizeSettingsUpdate({ [key]: value });
+        const stored = helpers.mergePersistedSettings({ [key]: !value }, changes);
+        expect(helpers.formatSettingsResponse(stored)[key]).toBe(value);
+      }
+    }
+  });
+  it('saves and returns explicit instruction history choices only as booleans', () => {
+    const helpers = createTestHelpers();
+    for (const value of [true, false]) {
+      const changes = helpers.sanitizeSettingsUpdate({ showInstructionHistory: value });
+      const stored = helpers.mergePersistedSettings({ showInstructionHistory: !value }, changes);
+      expect(helpers.formatSettingsResponse(stored).showInstructionHistory).toBe(value);
+    }
+    expect(helpers.sanitizeSettingsUpdate({ showInstructionHistory: 'true' })).toEqual({});
+  });
   it('round-trips selection approval overrides and explicit clearing through save and response boundaries', () => {
     const helpers = createTestHelpers();
     for (const text of ['  认可此方案 👍  ', '']) {
@@ -1093,8 +1114,9 @@ describe('settings registry gate', () => {
     showReasoningTraces: true, streamingAutoFollowEnabled: true, collapsibleThinkingBlocks: true, expandReasoningWhileStreaming: true, showTextJustificationActivity: true,
     sidebarKeepOpen: true,
     chatRenderMode: 'live', activityRenderMode: 'summary', mermaidRenderingMode: 'svg', userMessageRenderingMode: 'markdown', collapsibleUserMessages: true,
-    stickyUserHeader: true, promptNavigatorEnabled: true, conversationMapVisibility: 'whenRoom', chatRailKind: 'prompt', chatWidth: 'wider', wideChatLayoutEnabled: true, showSplitAssistantMessageActions: true, showToolFileIcons: true, showLiveActivityPreview: false,
+    stickyUserHeader: true, conversationMapVisibility: 'whenRoom', chatWidth: 'wider', wideChatLayoutEnabled: true, showSplitAssistantMessageActions: true, showToolFileIcons: true, showLiveActivityPreview: false,
     selectionApprovalText: 'Agreed.',
+    showInstructionHistory: true, allowChatFileEditing: true, allowPrivilegedChatFileEditing: true,
     codeBlockLineWrap: true, tableCellWrap: true, copyMessagesAsPlainText: true, showTurnChangedFiles: true, keepEarlierReplies: true, toolJsonViewMode: 'raw',
     timeFormatPreference: '24h', weekStartPreference: 'monday', messageStreamTransport: 'ws', diffLayoutPreference: 'inline', diffWrapLines: true, diffHideWhitespace: true, referencePreviewNewestFirst: true, referencePreviewCollapseDescription: false,
     gitChangesViewMode: 'tree', gitmojiEnabled: true, defaultFileViewerPreview: true, directoryShowHidden: true, filesViewShowGitignored: true,

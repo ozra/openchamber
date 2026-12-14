@@ -287,6 +287,13 @@
   --timeline-rail-room: clamp(0px, 68rem - 100%, var(--timeline-rail-full-room));
 }
 
+/* Keep the whole touch target clear of messages, even with full-width chat. */
+[data-timeline-rail="mobile"] {
+  --timeline-rail-scrollbar: 8px;
+  --timeline-rail-touch-width: max(36px, 2.25rem);
+  --timeline-rail-full-room: calc(var(--timeline-rail-scrollbar) + var(--timeline-rail-touch-width));
+}
+
 [data-timeline-rail] .chat-scroll,
 [data-timeline-rail] [data-composer-slot] {
   padding-inline-end: var(--timeline-rail-room);
@@ -296,7 +303,8 @@
   padding-inline-end: var(--timeline-rail-full-room);
 }
 
-[data-timeline-rail] .oc-composer-riders {
+[data-timeline-rail] .oc-composer-riders,
+[data-timeline-rail] [data-composer-slot] .oc-composer-status:not(.oc-composer-riders *) {
   inset-inline-end: var(--timeline-rail-room);
 }
 

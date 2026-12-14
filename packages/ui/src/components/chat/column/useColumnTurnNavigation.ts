@@ -52,17 +52,17 @@ export const useColumnTurnNavigation = ({
     const handlePromptNavigatorSelect = React.useCallback((turnId: string) => {
         void navigation.scrollToTurnId(turnId, { behavior: 'auto' });
     }, [navigation]);
-    const handleTimelineRailSelectMessage = React.useCallback(({ turnId, messageId, reasoning }: TimelineRailMessageTarget) => {
+    const handleTimelineRailSelectMessage = React.useCallback(({ turnId, messageId, reasoning, instructionId }: TimelineRailMessageTarget) => {
         requestReasoningReveal(reasoning ? messageId : null);
         const list = messageListRef.current;
         list?.revealFoldedMessage?.(messageId);
         onManualNavigation();
-        if (list?.scrollToMessageId(messageId, { behavior: 'auto' })) return;
+        if (list?.scrollToMessageId(messageId, { behavior: 'auto', instructionId })) return;
         if (turnId) void navigation.scrollToTurnId(turnId, { behavior: 'auto' });
         else void navigation.scrollToMessageId(messageId, { behavior: 'auto' });
     }, [messageListRef, navigation, onManualNavigation]);
     const canLoadEarlierPrompts = timelineController.historySignals.canLoadEarlier;
-    const chatRailEnabled = !isMobile
+    const chatRailEnabled = (!isMobile || chatRailKind === 'timeline')
         && chatSurfaceMode !== 'mini-chat'
         && !isDesktopExpandedInput
         && promptNavigatorEnabled;

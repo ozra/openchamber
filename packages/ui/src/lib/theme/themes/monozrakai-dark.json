@@ -147,6 +147,22 @@
       "timestamp": "#C5C5C0",
       "divider": "#343528"
     },
+    "conversation": {
+      "user": "#F8F8F2",
+      "assistant.reply": "#F8F8F2",
+      "assistant.reasoning": "#C8986A",
+      "instructions": "#00FFFF",
+      "delegation": "#AE81FF",
+      "interaction": "#AE81FF",
+      "session": "#FD971F",
+      "automation": "#FD971F",
+      "integration": "#E6DB74",
+      "tools.modify": "#F92672",
+      "tools.execute": "#E6DB74",
+      "tools.read": "#A6E22E",
+      "tools.research": "#66D9EF",
+      "tools.skill": "#AE81FF"
+    },
     "tools": {
       "border": "#4d4f3c80",
       "icon": "#C5C5C0",
@@ -158,14 +174,15 @@
         "lineNumber": "#505142"
       },
       "labels": {
-        "bash": "#F92672",
-        "shell": "#F92672",
+        "bash": "#E6DB74",
+        "shell": "#E6DB74",
+        "execute": "#E6DB74",
         "write": "#F92672",
         "edit": "#F92672",
         "multiedit": "#F92672",
         "apply-patch": "#F92672",
         "patch": "#F92672",
-        "remote-bash": "#F92672",
+        "remote-bash": "#E6DB74",
         "todowrite": "#FD971F",
         "todoread": "#A6E22E",
         "read": "#A6E22E",

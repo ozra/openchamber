@@ -18,6 +18,8 @@ const { createRoot } = await import('react-dom/client');
 const { I18nProvider } = await import('@/lib/i18n');
 const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { MessageFilesDisplay } = await import('./FileAttachment');
+const { ChatFileActionContext } = await import('./chatFileEditor/chatFileActionContext');
+const { ChatFileAction, ChatFileActions } = await import('./chatFileEditor/ChatFileActions');
 const { SyncProvider } = await import('@/sync/sync-context');
 const { useUIStore } = await import('@/stores/useUIStore');
 const { OpenCode } = await import('@opencode/client');
@@ -57,7 +59,7 @@ document.body.appendChild(container);
 const root = createRoot(container);
 let popups: ToolPopupContent[] = [];
 
-const renderFiles = async (files: FilePart[], compact: boolean) => {
+const renderFiles = async (files: FilePart[], compact: boolean, edit: ((path: string) => void) | null = null) => {
   popups = [];
   const onShowPopup = (popup: ToolPopupContent) => {
     popups.push(popup);
@@ -67,7 +69,9 @@ const renderFiles = async (files: FilePart[], compact: boolean) => {
       <SyncProvider sdk={sdk} directory="">
         <I18nProvider>
           <TooltipProvider>
-            <MessageFilesDisplay files={files} onShowPopup={onShowPopup} compact={compact} />
+            <ChatFileActionContext.Provider value={edit}>
+              <MessageFilesDisplay files={files} onShowPopup={onShowPopup} compact={compact} />
+            </ChatFileActionContext.Provider>
           </TooltipProvider>
         </I18nProvider>
       </SyncProvider>,
@@ -87,6 +91,42 @@ afterAll(async () => {
 });
 
 describe('MessageFilesDisplay pasted text files', () => {
+  test('edit actions require both the setting and a live transcript session', async () => {
+    const render = (sessionID: string) => act(async () => root.render(
+      <I18nProvider>
+        <ChatFileAction path="shared.md" />
+        <ChatFileActions sessionID={sessionID}><ChatFileAction path="local.md" /></ChatFileActions>
+      </I18nProvider>,
+    ));
+    const original = useUIStore.getState().allowChatFileEditing;
+    try {
+      useUIStore.setState({ allowChatFileEditing: false });
+      await render('session');
+      expect(container.querySelector('button')).toBeNull();
+      await act(async () => useUIStore.setState({ allowChatFileEditing: true }));
+      expect(container.querySelectorAll('button').length).toBe(1);
+      expect(container.querySelector('button')?.title).toContain('local.md');
+      await render('');
+      expect(container.querySelector('button')).toBeNull();
+    } finally {
+      await act(async () => useUIStore.setState({ allowChatFileEditing: original }));
+    }
+  });
+
+  test('only local files get an edit action, separate from preview', async () => {
+    const files = [file(), file({ url: 'file:///repo/a%20b.md' }), file({ url: 'file://remote/doc.md' })];
+    for (const compact of [true, false]) {
+      const opened: string[] = [];
+      await renderFiles(files, compact, path => opened.push(path));
+      const buttons = container.querySelectorAll('button[aria-label^="Edit current file"]');
+      expect(buttons.length).toBe(1);
+      expect(opened).toEqual([]);
+      await clickChip(buttons[0]);
+      expect(opened).toEqual(['/repo/a b.md']);
+      expect(popups).toEqual([]);
+    }
+  });
+
   test('a non-compact text chip opens the popup with the decoded content', async () => {
     await renderFiles([file()], false);
 

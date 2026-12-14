@@ -16,6 +16,7 @@ const at = (center: number, kind: RailSpanKind): PlacedRailSpan => ({
         turnId: 't',
         messageId: `${kind}-${center}`,
         kind,
+        classKey: kind,
         contentChars: 1,
         rowWeight: 10,
         preview: '',
@@ -38,38 +39,39 @@ describe('layoutConversationMap', () => {
     test('maps every prompt and reply', () => {
         const placed = [
             at(100, 'user'),
-            at(130, 'agent'),
+            at(130, 'assistant'),
+            at(140, 'response'),
             at(160, 'tool'),
-            at(200, 'agent'),
+            at(200, 'assistant'),
             at(300, 'user'),
             at(330, 'reasoning'),
             at(400, 'user'),
-            at(450, 'agent'),
+            at(450, 'assistant'),
             at(500, 'system'),
         ];
         expect(summarize(placed)).toEqual({
             boxes: [
                 ['prompt', 'user-100', 100],
-                ['reply', 'agent-130', 130],
-                ['reply', 'agent-200', 200],
+                ['reply', 'assistant-130', 130],
+                ['reply', 'assistant-200', 200],
                 ['prompt', 'user-300', 300],
                 ['prompt', 'user-400', 400],
-                ['reply', 'agent-450', 450],
+                ['reply', 'assistant-450', 450],
             ],
             dots: [],
         });
     });
 
     test('a prompt wins over a reply it would overlap', () => {
-        expect(summarize([at(100, 'user'), at(110, 'agent'), at(130, 'user')])).toEqual({
+        expect(summarize([at(100, 'user'), at(110, 'assistant'), at(130, 'user')])).toEqual({
             boxes: [['prompt', 'user-100', 100], ['prompt', 'user-130', 130]],
             dots: [['reply', 110]],
         });
     });
 
     test("a turn's last reply wins over an earlier reply", () => {
-        expect(summarize([at(100, 'user'), at(200, 'agent'), at(215, 'agent'), at(300, 'user')])).toEqual({
-            boxes: [['prompt', 'user-100', 100], ['reply', 'agent-215', 215], ['prompt', 'user-300', 300]],
+        expect(summarize([at(100, 'user'), at(200, 'assistant'), at(215, 'assistant'), at(300, 'user')])).toEqual({
+            boxes: [['prompt', 'user-100', 100], ['reply', 'assistant-215', 215], ['prompt', 'user-300', 300]],
             dots: [['reply', 200]],
         });
     });
@@ -87,7 +89,7 @@ describe('layoutConversationMap', () => {
     });
 
     test('boxes stay inside the rail and dots keep the span position', () => {
-        expect(summarize([at(3, 'user'), at(8, 'agent'), at(198, 'user')], 200)).toEqual({
+        expect(summarize([at(3, 'user'), at(8, 'assistant'), at(198, 'user')], 200)).toEqual({
             boxes: [['prompt', 'user-3', 10], ['prompt', 'user-198', 190]],
             dots: [['reply', 8]],
         });

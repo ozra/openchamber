@@ -998,7 +998,7 @@
    phones"): while the open composer lives at the end of the transcript
    (`[data-composer-dock]` in the timeline footer), the footer no longer
    reserves room for a floating composer, the end fade would cover the docked
-   controls row, and the status row and scroll button stand above that row. */
+   controls row, and the scroll button stands above that row. */
 [data-composer-docked] [data-composer-tail-spacer] {
   height: 0 !important;
 }
@@ -1009,6 +1009,21 @@
 
 [data-composer-docked] .oc-composer-riders {
   bottom: calc(100% + var(--oc-composer-dock-row, 0px));
+}
+
+/* The portal moves with the form. The docked status takes its own line,
+   so its overlay measurement wrapper must contribute zero height. */
+[data-composer-dock] .oc-composer-status {
+  display: contents;
+}
+
+[data-composer-dock] .oc-composer-status > .chat-input-column {
+  transform: none;
+  padding-inline: 5px;
+}
+
+[data-composer-dock] .oc-composer-status button {
+  pointer-events: auto;
 }
 
 [data-composer-dock]:not(:empty) {

@@ -12,7 +12,6 @@ import { normalizeMobileKeyboardMode } from '@/lib/mobileKeyboardMode';
 import { isTerminalShell } from '@/lib/terminalShell';
 import { sanitizeWorkStatusHiddenSections, sanitizeWorkStatusSectionOrder } from '@/components/chat/work-status/sections';
 import { CONVERSATION_MAP_VISIBILITIES } from '@/components/chat/components/timelineRail/conversationMapVisibility';
-import { CHAT_RAIL_KINDS } from '@/components/chat/components/timelineRail/chatRailKind';
 import { useInputHistoryStore } from '@/stores/useInputHistoryStore';
 import { useMessageQueueStore } from '@/stores/messageQueueStore';
 import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
@@ -410,8 +409,6 @@ export const SETTINGS_REGISTRY = {
   userMessageRenderingMode: field({ scope: 'profile', parse: parseOneOf(['markdown', 'plain']), ui: uiStore('userMessageRenderingMode', (v) => useUIStore.getState().setUserMessageRenderingMode(v)) }),
   collapsibleUserMessages: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('collapsibleUserMessages', (v) => useUIStore.getState().setCollapsibleUserMessages(v)) }),
   stickyUserHeader: field({ scope: 'profile', perSurface: true, parse: parseBoolean, ui: uiStore('stickyUserHeader', (v) => useUIStore.getState().setStickyUserHeader(v)) }),
-  promptNavigatorEnabled: field({ scope: 'profile', perSurface: true, parse: parseBoolean, ui: uiStore('promptNavigatorEnabled', (v) => useUIStore.getState().setPromptNavigatorEnabled(v)) }),
-  chatRailKind: field({ scope: 'profile', perSurface: true, parse: parseOneOf(CHAT_RAIL_KINDS), ui: uiStore('chatRailKind', (v) => useUIStore.getState().setChatRailKind(v)) }),
   conversationMapVisibility: field({ scope: 'profile', perSurface: true, parse: parseOneOf(CONVERSATION_MAP_VISIBILITIES), ui: uiStore('conversationMapVisibility', (v) => useUIStore.getState().setConversationMapVisibility(v)) }),
   chatWidth: field({ scope: 'profile', perSurface: true, parse: parseChatWidth, ui: uiStore('chatWidth', (v) => useUIStore.getState().setChatWidth(v)) }),
   wideChatLayoutEnabled: field({ scope: 'profile', perSurface: true, parse: parseBoolean }),
@@ -424,6 +421,9 @@ export const SETTINGS_REGISTRY = {
   selectionApprovalText: field({ scope: 'profile', parse: parseTextUpTo(1000), ui: uiStore('selectionApprovalText', (v) => useUIStore.getState().setSelectionApprovalText(v)) }),
   keepEarlierReplies: field({ scope: 'profile', parse: parseKeepEarlierReplies, ui: uiStore('keepEarlierReplies', (v) => useUIStore.getState().setKeepEarlierReplies(v)) }),
   showTurnChangedFiles: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('showTurnChangedFiles', (v) => useUIStore.getState().setShowTurnChangedFiles(v)) }),
+  showInstructionHistory: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('showInstructionHistory', (v) => useUIStore.getState().setShowInstructionHistory(v)) }),
+  allowChatFileEditing: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('allowChatFileEditing', (v) => useUIStore.getState().setAllowChatFileEditing(v)) }),
+  allowPrivilegedChatFileEditing: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('allowPrivilegedChatFileEditing', (v) => useUIStore.getState().setAllowPrivilegedChatFileEditing(v)) }),
   toolJsonViewMode: field({ scope: 'profile', parse: parseOneOf(['summary', 'formatted', 'raw']), ui: uiStore('toolJsonViewMode', (v) => useUIStore.getState().setToolJsonViewMode(v)) }),
   timeFormatPreference: field({ scope: 'profile', parse: parseOneOf(['auto', '12h', '24h']), ui: uiStore('timeFormatPreference', (v) => useUIStore.getState().setTimeFormatPreference(v)) }),
   weekStartPreference: field({ scope: 'profile', parse: parseOneOf(['auto', 'sunday', 'monday']), ui: uiStore('weekStartPreference', (v) => useUIStore.getState().setWeekStartPreference(v)) }),
@@ -642,6 +642,8 @@ export const LOCAL_DEVICE_KEYS = [
   'contextPanelByDirectory',
   'contextZoneSizes',
   'contextZoneExpandedChatSizes',
+  'chatRailKind',
+  'promptNavigatorEnabled',
   'contextRailOrder',
   'contextRailHiddenSurfaces',
   'mobileWorkspaceTabOrder',

@@ -1,3 +1,4 @@
+import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
 import { createDeferredSafeJSONStorage, getSafeStorage } from '../utils/safeStorage';
 import { contextWindowOwnerId } from '@/lib/contextWindow/role';
 import { createContextWindowUIStorage } from '@/lib/contextWindow/storage';
@@ -21,12 +22,17 @@ import type { LegacyZoneSizes, UIStore } from './types';
 const uiStorePersistOptions = {
   name: 'ui-store',
   storage: createDeferredSafeJSONStorage(),
-  version: 31,
+  version: 32,
   migrate: (persistedState, version) => {
     if (!persistedState || typeof persistedState !== 'object') {
       return persistedState;
     }
     const state = persistedState as Record<string, unknown>;
+
+    if (version < 32 && isMobileSurfaceRuntime()) {
+      state.promptNavigatorEnabled = false;
+      state.chatRailKind = 'timeline';
+    }
 
     if (version < 23) {
       state.tableCellWrap = true;
@@ -449,6 +455,9 @@ const uiStorePersistOptions = {
     showToolFileIcons: state.showToolFileIcons,
     showLiveActivityPreview: state.showLiveActivityPreview,
     showTurnChangedFiles: state.showTurnChangedFiles,
+    showInstructionHistory: state.showInstructionHistory,
+    allowChatFileEditing: state.allowChatFileEditing,
+    allowPrivilegedChatFileEditing: state.allowPrivilegedChatFileEditing,
     keepEarlierReplies: state.keepEarlierReplies,
     timeFormatPreference: state.timeFormatPreference,
     weekStartPreference: state.weekStartPreference,

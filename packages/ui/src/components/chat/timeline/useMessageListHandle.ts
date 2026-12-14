@@ -197,7 +197,7 @@ export const useMessageListHandle = (
                 return true;
             },
 
-            scrollToMessageId: (messageId: string, options?: { behavior?: ScrollBehavior }) => {
+            scrollToMessageId: (messageId: string, options?: { behavior?: ScrollBehavior; instructionId?: string }) => {
                 cancelNavigationRef.current?.();
                 const behavior = options?.behavior ?? 'auto';
                 const index = messageIndexMap.get(messageId);
@@ -209,7 +209,10 @@ export const useMessageListHandle = (
                 const didScroll = scrollMessageElementIntoView(messageId, behavior)
                     || scrollHistoryIndexIntoView(index);
                 if (didScroll && behavior !== 'smooth') {
-                    settleNavigationTarget(() => findMessageElement(messageId), 50);
+                    const target = options?.instructionId;
+                    settleNavigationTarget(() => target
+                        ? resolveScrollContainer()?.querySelector<HTMLElement>(`[data-instruction-id="${CSS.escape(target)}"]`) ?? null
+                        : findMessageElement(messageId), 50);
                 }
                 return didScroll;
             },

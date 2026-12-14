@@ -11,7 +11,6 @@ const SHORTCUT_OVERRIDE_KEY_MAX_LENGTH = 128;
 const SHORTCUT_OVERRIDE_VALUE_MAX_LENGTH = 128;
 const TERMINAL_SHELL_VALUES = new Set(['auto', 'bash', 'zsh', 'sh', 'fish', 'pwsh', 'powershell', 'cmd', 'dash', 'ksh', 'nu']);
 const conversationMapVisibilitySchema = z.enum(['always', 'whenRoom', 'off']);
-const chatRailKindSchema = z.enum(['timeline', 'prompt']);
 const HIDDEN_MODELS_MAX = 1024;
 const RECENT_EFFORTS_MAX_KEYS = 128;
 const RECENT_EFFORTS_MAX_VARIANTS_PER_KEY = 5;
@@ -128,6 +127,15 @@ export function sanitizeInterfaceFields(
   if (isBoolean(candidate.showTurnChangedFiles)) {
     result.showTurnChangedFiles = candidate.showTurnChangedFiles;
   }
+  if (isBoolean(candidate.allowChatFileEditing)) {
+    result.allowChatFileEditing = candidate.allowChatFileEditing;
+  }
+  if (isBoolean(candidate.allowPrivilegedChatFileEditing)) {
+    result.allowPrivilegedChatFileEditing = candidate.allowPrivilegedChatFileEditing;
+  }
+  if (isBoolean(candidate.showInstructionHistory)) {
+    result.showInstructionHistory = candidate.showInstructionHistory;
+  }
   if (isString(candidate.timeFormatPreference)) {
     const mode = candidate.timeFormatPreference.trim();
     if (mode === 'auto' || mode === '12h' || mode === '24h') {
@@ -170,9 +178,6 @@ export function sanitizeInterfaceFields(
   }
   if (candidate.stickyUserHeader === true || candidate.stickyUserHeader === false) {
     result.stickyUserHeader = candidate.stickyUserHeader;
-  }
-  if (isBoolean(candidate.promptNavigatorEnabled)) {
-    result.promptNavigatorEnabled = candidate.promptNavigatorEnabled;
   }
   if (candidate.chatWidth === 'default' || candidate.chatWidth === 'wider' || candidate.chatWidth === 'full') {
     result.chatWidth = candidate.chatWidth;
@@ -285,8 +290,6 @@ export function sanitizeInterfaceFields(
   }
   const conversationMapVisibility = conversationMapVisibilitySchema.safeParse(candidate.conversationMapVisibility);
   if (conversationMapVisibility.success) result.conversationMapVisibility = conversationMapVisibility.data;
-  const chatRailKind = chatRailKindSchema.safeParse(candidate.chatRailKind);
-  if (chatRailKind.success) result.chatRailKind = chatRailKind.data;
   if (isBoolean(candidate.directoryShowHidden)) {
     result.directoryShowHidden = candidate.directoryShowHidden;
   }

@@ -1,3 +1,4 @@
+import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
 import { DEFAULT_SESSION_GOAL_MAX_AUTO_TURNS } from '@/lib/sessionGoalTurnLimit';
 import { EMPTY_NOTIFICATION_TEMPLATES } from '../utils/notificationTemplates';
 import { DEFAULT_MONO_FONT, DEFAULT_UI_FONT, DEFAULT_UI_FONT_WEIGHT } from '@/lib/fontOptions';
@@ -227,6 +228,9 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'showToolFileIcons'
   | 'showLiveActivityPreview'
   | 'showTurnChangedFiles'
+  | 'showInstructionHistory'
+  | 'allowChatFileEditing'
+  | 'allowPrivilegedChatFileEditing'
   | 'keepEarlierReplies'
   | 'timeFormatPreference'
   | 'weekStartPreference'
@@ -472,6 +476,9 @@ export const createInitialUIState = (): Pick<UIStore,
   showToolFileIcons: true,
   showLiveActivityPreview: true,
   showTurnChangedFiles: false,
+  showInstructionHistory: false,
+  allowChatFileEditing: false,
+  allowPrivilegedChatFileEditing: false,
   keepEarlierReplies: false,
   timeFormatPreference: 'auto',
   weekStartPreference: 'auto',
@@ -481,7 +488,7 @@ export const createInitialUIState = (): Pick<UIStore,
   userMessageRenderingMode: 'markdown',
   collapsibleUserMessages: true,
   stickyUserHeader: false,
-  promptNavigatorEnabled: true,
+  promptNavigatorEnabled: !isMobileSurfaceRuntime(),
   conversationMapVisibility: 'always',
   chatRailKind: 'timeline',
   showSplitAssistantMessageActions: false,

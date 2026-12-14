@@ -24,6 +24,7 @@ import { useOpenChatLink } from '../useOpenChatLink';
 import { useMarkdownPresentation, type FileReferenceSource } from './MarkdownPresentationContext';
 import { activateMarkdownFile, resolveMarkdownFile, useOpenMarkdownFile, useOpenTappedMarkdownFile, useRevealMarkdownPath } from './markdownFileReferences';
 import { localPathFromFileUrl } from '../fileReferenceParser';
+import { ChatFileActionContext } from '../chatFileEditor/chatFileActionContext';
 import { MarkdownMediaLinkContext, useMarkdownMedia } from './markdown-media-context';
 import { openMarkdownDocumentLink } from '@/components/views/files/previews/useMarkdownLocalAssets';
 import { claimGuestIdentifier, claimGuestUrl } from '@/lib/guests/links';
@@ -51,7 +52,9 @@ const SHORT_INLINE_CODE_CHARS = 32;
 
 export function MarkdownInlineCode({ children, node: _node, ...props }: React.ComponentProps<'code'> & ExtraProps) {
   const raw = _node?.children.map((child) => child.type === 'text' ? child.value : '').join('') ?? '';
-  const path = useConfirmedInlineFile(raw);
+  const insideLink = React.useContext(MarkdownMediaLinkContext);
+  const edit = React.useContext(ChatFileActionContext);
+  const path = useConfirmedInlineFile(edit && insideLink ? '' : raw);
   const open = useOpenMarkdownFile();
   const openTapped = useOpenTappedMarkdownFile();
   const { directory, fileNavigation, fileReferences } = useMarkdownPresentation();
@@ -195,9 +198,10 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
   const revealPath = useRevealMarkdownPath();
   const folder = presentation.fileNavigation && !file && revealPath ? localPathFromFileUrl(href) : null;
   const probeHref = Boolean(file || folder || app || session || skill || agent || attachment);
-  const probe = probeHref ? href : text;
+  const edit = React.useContext(ChatFileActionContext);
+  const probe = probeHref ? href : edit ? '' : text;
   const path = useConfirmedInlineFile(probe, probeHref ? 'href' : 'path');
-  const textFile = Boolean(path && !probeHref);
+  const textFile = Boolean(path && !probeHref && !edit);
   const external = isExternalHttpUrl(href);
   const desktopMailto = isMailtoUrl(href) && isDesktopShell();
   const reference = node?.properties.dataOcReference !== undefined;

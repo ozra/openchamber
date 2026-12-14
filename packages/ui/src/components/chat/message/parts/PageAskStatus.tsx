@@ -1,4 +1,5 @@
 import { useWaitingBlink } from '@/hooks/useDurationTicker';
+import { conversationColor } from '@/lib/conversationColors';
 import { useI18n } from '@/lib/i18n';
 import type { RenderedPageAsk } from '@/lib/opencode/tools';
 import { cn } from '@/lib/utils';
@@ -26,10 +27,11 @@ export function PageAskStatus({ ask, answeredSummary }: { ask: RenderedPageAsk; 
     if (!status) return null;
     const undelivered = 'undelivered' in ask && ask.undelivered;
     const waiting = ask.kind === 'waiting' && answeredSummary === undefined;
+    const responded = answeredSummary !== undefined || ask.kind === 'answered-in-chat' || ask.kind === 'declined';
     return (
         <div className="mt-1 flex items-center gap-1.5 typography-meta text-muted-foreground" data-html-render-status={ask.kind}>
             {waiting ? <WaitingDot /> : null}
-            <span className="min-w-0 truncate" title={status}>{status}</span>
+            <span className="min-w-0 truncate" title={status} style={responded ? { color: conversationColor('user.answer') } : undefined}>{status}</span>
             {undelivered ? <span className="shrink-0" data-html-render-undelivered="">· {t('chat.htmlRender.undelivered')}</span> : null}
         </div>
     );

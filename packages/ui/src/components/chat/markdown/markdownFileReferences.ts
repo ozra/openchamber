@@ -12,6 +12,7 @@ import { useI18n } from '@/lib/i18n';
 import { toast } from '@/components/ui';
 import { useUIStore } from '@/stores/useUIStore';
 import { useMarkdownPresentation, type FileReferenceSource } from './MarkdownPresentationContext';
+import { ChatFileActionContext } from '../chatFileEditor/chatFileActionContext';
 import { HighlightResultCache } from './highlightResultCache';
 import { hasTextSelectionInside } from '@/lib/textSelection';
 import { runNextTask } from '@/lib/timing/runNextTask';
@@ -68,6 +69,7 @@ const codePathCandidates = new HighlightResultCache<Array<{ raw: string; start: 
 
 export function useOpenMarkdownFile() {
   const { directory } = useMarkdownPresentation();
+  const edit = React.useContext(ChatFileActionContext);
   const apis = React.useContext(RuntimeAPIContext);
   const editor = apis?.editor;
   const isVSCode = apis?.runtime.isVSCode;
@@ -75,6 +77,7 @@ export function useOpenMarkdownFile() {
   return React.useCallback(async (raw: string, path?: string, external = false, inputKind: FileReferenceSource = 'path') => {
     const reference = resolveMarkdownFile(raw, directory, 'click', inputKind);
     if (!reference) return;
+    if (edit && !external) return edit(reference.path);
     const target = path ?? reference.resolvedPath;
     if (external && isDesktopLocalOriginActive() && await openDesktopPath(target)) return;
     if (isVSCode && editor) { void editor.openFile(target, reference.line, reference.column); return; }
@@ -82,11 +85,12 @@ export function useOpenMarkdownFile() {
     if (reference.line) ui.openContextFileAtLine(directory, target, reference.line, reference.column ?? 1);
     else ui.openContextFile(directory, target);
     mobileActions?.openFiles();
-  }, [directory, editor, isVSCode, mobileActions]);
+  }, [directory, edit, editor, isVSCode, mobileActions]);
 }
 
 export function useOpenTappedMarkdownFile() {
   const { directory } = useMarkdownPresentation();
+  const edit = React.useContext(ChatFileActionContext);
   const open = useOpenMarkdownFile();
   const mounted = React.useRef(false);
   React.useEffect(() => {
@@ -96,6 +100,7 @@ export function useOpenTappedMarkdownFile() {
   return React.useCallback(async (raw: string) => {
     const reference = resolveMarkdownFile(raw, directory);
     if (!reference) return;
+    if (edit) return edit(reference.path);
     const runtimeKey = getRuntimeKey();
     const check = await checkFileReference(reference.resolvedPath, directory);
     const named = check === 'missing' && !/[\\/]/.test(reference.path)
@@ -105,7 +110,7 @@ export function useOpenTappedMarkdownFile() {
     if (check === 'failed' || !named || named.length > 1) toastContextFileOpenFailure(reference.resolvedPath, { reason: 'unreadable', message: null });
     else if (check === 'missing' && named.length === 0) toastContextFileOpenFailure(reference.resolvedPath, { reason: 'missing' });
     else await open(raw, named[0] ?? reference.resolvedPath);
-  }, [directory, open]);
+  }, [directory, edit, open]);
 }
 
 export function useRevealMarkdownPath(): ((path: string) => void) | null {

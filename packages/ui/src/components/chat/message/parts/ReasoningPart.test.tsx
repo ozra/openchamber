@@ -11,6 +11,7 @@ import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
 import type { RuntimeAPIs } from '@/lib/api/types';
 
 import { I18nProvider } from '@/lib/i18n';
+import { conversationColor } from '@/lib/conversationColors';
 import ReasoningPart, { ReasoningTimelineBlock } from './ReasoningPart';
 import type { StreamPhase } from '../types';
 import { onRowExpand } from '@/components/chat/lib/scroll/timelineScrollIntent';
@@ -56,6 +57,7 @@ describe('compaction model attribution', () => {
       const window = new Window();
       window.document.body.innerHTML = html;
       expect(window.document.body.textContent).toContain('Conversation compacted');
+      expect(html).toContain(conversationColor('session.compaction'));
       expect(window.document.body.textContent).toContain(' · summary-provider/summary-model');
     }
   });
@@ -223,6 +225,7 @@ describe('ReasoningTimelineBlock', () => {
 
     // Label shown in expanded header should be "Thinking"
     expect(markup).toContain('Thinking');
+    expect(markup).toContain(conversationColor('assistant.reasoning'));
   });
 
   test('header summary is a truncated excerpt from the beginning', () => {

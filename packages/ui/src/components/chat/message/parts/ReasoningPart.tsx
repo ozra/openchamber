@@ -2,6 +2,7 @@ import React from 'react';
 import { animate, type AnimationPlaybackControls } from 'motion';
 import type { Part } from '@/lib/opencode/model';
 import { cn } from '@/lib/utils';
+import { conversationColor } from '@/lib/conversationColors';
 import { isInvisibleText } from '@/lib/invisibleText';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { Icon } from '@/components/icon/Icon';
@@ -20,7 +21,7 @@ import { dispatchRowExpand } from '@/components/chat/lib/scroll/timelineScrollIn
 const TOOL_ROW_TEXT_CLASS = '!text-[length:var(--text-meta)] !leading-5 sm:!leading-6 tracking-normal';
 const TOOL_ROW_TITLE_CLASS = cn('typography-meta font-normal', TOOL_ROW_TEXT_CLASS);
 const TOOL_ROW_DESCRIPTION_CLASS = cn('typography-meta', TOOL_ROW_TEXT_CLASS);
-const THINKING_LABEL_STYLE: React.CSSProperties = { color: 'var(--tools-label-thinking, var(--tools-description))' };
+const THINKING_LABEL_COLOR = conversationColor('assistant.reasoning');
 
 type PartWithText = Part & { text?: string; content?: string; time?: { start?: number; end?: number } };
 
@@ -87,6 +88,7 @@ type ReasoningTimelineBlockProps = {
     presentation?: {
         icon: IconName;
         iconClassName?: string;
+        labelColor: string;
         title: React.ReactNode;
         expandLabel: string;
         collapseLabel: string;
@@ -190,6 +192,7 @@ export const ReasoningTimelineBlock: React.FC<ReasoningTimelineBlockProps> = ({
         ? presentation?.collapseLabel ?? t('chat.reasoningTrace.collapseAria')
         : presentation?.expandLabel ?? t('chat.reasoningTrace.expandAria');
     const title = presentation?.title ?? t('chat.reasoningTrace.thinking');
+    const labelColor = presentation?.labelColor ?? THINKING_LABEL_COLOR;
 
     const rowRef = React.useRef<HTMLDivElement>(null);
     const handleToggle = React.useCallback(() => {
@@ -391,14 +394,14 @@ export const ReasoningTimelineBlock: React.FC<ReasoningTimelineBlockProps> = ({
                     </div>
 
                     {isStreaming ? (
-                        <span className={cn('flex items-center gap-1', TOOL_ROW_TITLE_CLASS)} style={THINKING_LABEL_STYLE}>
+                        <span className={cn('flex items-center gap-1', TOOL_ROW_TITLE_CLASS)} style={{ color: labelColor }}>
                             <span>{title}</span>
                             <BusyDots />
                         </span>
                     ) : (
                         <span
                             className={TOOL_ROW_TITLE_CLASS}
-                            style={THINKING_LABEL_STYLE}
+                            style={{ color: labelColor }}
                         >
                             {title}
                         </span>

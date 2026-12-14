@@ -14,14 +14,15 @@ import { guestToolHeaderReadsOutput, renderGuestToolHeader, useGuestToolPresenta
 import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useI18n } from '@/lib/i18n';
 import { useChatTranscriptDirectory } from '@/components/chat/chatColumnSession';
+import { ChatFileAction } from '@/components/chat/chatFileEditor/ChatFileActions';
 import { dispatchRowExpand } from '@/components/chat/lib/scroll/timelineScrollIntent';
-import { isEditTool, isExecuteTool, isPatchTool, isShellTool, isSubagentTool, subagentAgent, isWriteTool, normalizeToolName, executeNamespace } from '@/lib/opencode/tools';
+import { isEditTool, isExecuteTool, isPatchTool, isShellTool, isSubagentTool, subagentAgent, isWriteTool, normalizeToolName, executeNamespace, OPENCODE_TOOLS, toolInputPath } from '@/lib/opencode/tools';
 import { ApplyPatchFileButtons } from '../ApplyPatchFileButtons';
 import { QuietAction } from '../ToolResultParts';
 import { useToolContentCompletion } from '../useToolContentCompletion';
 import { DiffCount } from '@/components/ui/diff-count';
 import type { ToolStateWithMetadata, ToolPartProps, ToolRowHeader } from './types';
-import { TOOL_ROW_TITLE_CLASS, TOOL_ROW_DESCRIPTION_CLASS, TOOL_ERROR_ICON_STYLE, TOOL_NORMAL_ICON_STYLE, TOOL_ERROR_TITLE_STYLE, TOOL_NORMAL_TITLE_COLOR } from './toolRowStyles';
+import { TOOL_ROW_TITLE_CLASS, TOOL_ROW_DESCRIPTION_CLASS, TOOL_ERROR_ICON_STYLE, TOOL_NORMAL_ICON_STYLE, TOOL_NORMAL_TITLE_COLOR } from './toolRowStyles';
 import { getToolLabelColorVar } from '@/lib/toolHelpers';
 import { LiveDuration } from './LiveDuration';
 import { useDeferredExpandedContent } from './deferredExpandedContent';
@@ -41,6 +42,7 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
     onShowPopup,
     animateTailText = true,
     failureReason,
+    labelColor,
     header,
     subagentSessionId: taskSessionId,
 }) => {
@@ -143,12 +145,11 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
         onToggle,
     });
 
+    const editPath = !presentation && (quickOpenTarget?.path ?? (normalizedPartTool === OPENCODE_TOOLS.read ? toolInputPath(input) : null));
     const iconStyle = isError ? TOOL_ERROR_ICON_STYLE : TOOL_NORMAL_ICON_STYLE;
-    const titleStyle = React.useMemo<React.CSSProperties>(() => (
-        isError
-            ? TOOL_ERROR_TITLE_STYLE
-            : { color: getToolLabelColorVar(normalizedPartTool || part.tool, TOOL_NORMAL_TITLE_COLOR) }
-    ), [isError, normalizedPartTool, part.tool]);
+    const titleStyle = React.useMemo<React.CSSProperties>(() => ({
+        color: labelColor ?? getToolLabelColorVar(normalizedPartTool || part.tool, TOOL_NORMAL_TITLE_COLOR),
+    }), [labelColor, normalizedPartTool, part.tool]);
     const shouldRenderExpandedContent = useDeferredExpandedContent(isExpanded);
     const storeDirectory = useChatTranscriptDirectory();
     const contentCompletion = useToolContentCompletion(
@@ -270,6 +271,7 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
                                         </button>
                                     </HoverTooltip>
                                 ) : null}
+                                {editPath ? <ChatFileAction path={editPath} /> : null}
                                 {taskSessionId ? (
                                     <OpenSubtaskButton sessionId={taskSessionId} agent={subagentAgent(input)} isMobile={isMobile} />
                                 ) : null}

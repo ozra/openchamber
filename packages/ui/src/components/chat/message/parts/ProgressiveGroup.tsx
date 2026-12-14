@@ -20,6 +20,8 @@ import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useUIStore } from '@/stores/useUIStore';
 import { useSkillsStore } from '@/stores/useSkillsStore';
 import { isSkillFilePath } from '../../work-status/loadedSkills';
+import { ChatFileAction } from '@/components/chat/chatFileEditor/ChatFileActions';
+import { ChatFileActionContext } from '@/components/chat/chatFileEditor/chatFileActionContext';
 import { openSkillSettings } from '@/components/sections/skills/openSkillSettings';
 import { areRenderRelevantPartsEqual } from '../renderCompare';
 import { getExternalFaviconUrl } from '@/lib/url';
@@ -244,6 +246,7 @@ const StaticToolRowInner: React.FC<{
     const presentation = useGuestToolPresentation(firstPart?.type === 'tool' ? firstPart.tool : null);
     const displayName = presentation?.name ?? getToolMetadata(toolName).displayName;
     const icon = getToolIcon(toolName, presentation);
+    const edit = React.useContext(ChatFileActionContext);
     const isReadGroup = toolName.toLowerCase() === 'read';
     const runtime = React.useContext(RuntimeAPIContext);
     const mobileActions = useMobileAppActions();
@@ -415,6 +418,7 @@ const StaticToolRowInner: React.FC<{
                             {showToolFileIcons ? <FileTypeIcon filePath={entry.path} className="h-3.5 w-3.5" /> : null}
                             {renderReadFilePath(entry.displayPath, animateTailText)}
                         </button>
+                        <ChatFileAction path={entry.path} />
                     </React.Fragment>
                 ))
                 : null}
@@ -457,7 +461,8 @@ const StaticToolRowInner: React.FC<{
                         onClick={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
-                            if (entry.path) handleFileClick(entry.path);
+                            if (entry.path && edit) edit(entry.path);
+                            else if (entry.path) handleFileClick(entry.path);
                             else openSkillSettings(entry.name);
                         }}
                         className={cn('!min-h-0 min-w-0 flex-1 truncate whitespace-nowrap text-start hover:opacity-90', TOOL_ROW_DESCRIPTION_CLASS)}

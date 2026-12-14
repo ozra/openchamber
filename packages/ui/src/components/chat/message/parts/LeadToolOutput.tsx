@@ -3,6 +3,7 @@ import * as React from 'react';
 import type { ToolInput } from '@/lib/opencode/model';
 import { useI18n } from '@/lib/i18n';
 import { useUIStore } from '@/stores/useUIStore';
+import { ChatFileAction } from '@/components/chat/chatFileEditor/ChatFileActions';
 import { leadBriefReadSchema, leadBriefSavedSchema, leadDigestSavedSchema, readLeadBriefCall, type OpenChamberEnvelope } from './openChamberToolEnvelope';
 import { RawToggleContext, usePanelsAvailable } from './toolResultContext';
 import { Actions, Section, Warning } from './ToolResultParts';
@@ -43,6 +44,7 @@ const LeadBriefBody: React.FC<{ data: unknown; input: ToolInput | undefined; dir
             {strands.map((strand, index) => <StrandChange key={index} id={strand.id} text={strand.text} closed={'close' in strand && strand.close === true} />)}
             {size ? <div className="typography-meta text-muted-foreground">{t('chat.toolPart.openchamber.lead.briefSize', { length: String(size.length), limit: String(size.limit) })}</div> : null}
             <Actions open={panels && file && directory ? { label: t('chat.toolPart.openchamber.open.brief'), icon: 'file-text', onOpen: () => useUIStore.getState().openContextFile(directory, file) } : null} />
+            {file && <ChatFileAction path={file} />}
         </>
     );
 };

@@ -27,12 +27,13 @@ const layoutRailSpans = (input: Omit<Parameters<typeof layoutWith>[0], 'metrics'
 const findAt = (placed: readonly PlacedRailSpan[], y: number, lane: Parameters<typeof findRailSpanAt>[2]) => findRailSpanAt(placed, y, lane, metrics);
 import type { RailSpan, RailSpanKind } from './projectRailSpans';
 
-const span = (spanId: string, rowKey: string, contentChars: number, rowWeight = 10, kind: RailSpanKind = 'agent'): RailSpan => ({
+const span = (spanId: string, rowKey: string, contentChars: number, rowWeight = 10, kind: RailSpanKind = 'assistant'): RailSpan => ({
     spanId,
     rowKey,
     turnId: rowKey,
     messageId: spanId,
     kind,
+    classKey: kind,
     contentChars,
     rowWeight,
     preview: '',
@@ -52,7 +53,7 @@ const evenRows = (count: number, pitch: number) => {
     return { spans, rowGeometry: rows(geometry) };
 };
 
-const placedAt = (top: number, length: number, kind: RailSpanKind = 'agent'): PlacedRailSpan => ({
+const placedAt = (top: number, length: number, kind: RailSpanKind = 'assistant'): PlacedRailSpan => ({
     span: span(`s${top}-${kind}`, 'r', 1, 10, kind),
     top,
     length,
@@ -227,7 +228,7 @@ describe('findRailSpanAt', () => {
 
     test('a span in another lane is still reached when nothing is closer', () => {
         expect(findAt([placedAt(10, 10, 'tool')], 15, 'start')).toBe(-1);
-        expect(findAt([placedAt(10, 10, 'agent')], 15, 'start')).toBe(0);
+        expect(findAt([placedAt(10, 10, 'assistant')], 15, 'start')).toBe(0);
     });
 
     test('overlapping spans in one lane resolve to the later one, which paints on top', () => {

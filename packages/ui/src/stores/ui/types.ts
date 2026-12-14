@@ -343,6 +343,9 @@ export interface UIStore {
   showToolFileIcons: boolean;
   showLiveActivityPreview: boolean;
   showTurnChangedFiles: boolean;
+  showInstructionHistory: boolean;
+  allowChatFileEditing: boolean;
+  allowPrivilegedChatFileEditing: boolean;
   keepEarlierReplies: boolean;
   timeFormatPreference: TimeFormatPreference;
   weekStartPreference: WeekStartPreference;
@@ -629,6 +632,9 @@ export interface UIStore {
   setShowToolFileIcons: (value: boolean) => void;
   setShowLiveActivityPreview: (value: boolean) => void;
   setShowTurnChangedFiles: (value: boolean) => void;
+  setShowInstructionHistory: (value: boolean) => void;
+  setAllowChatFileEditing: (value: boolean) => void;
+  setAllowPrivilegedChatFileEditing: (value: boolean) => void;
   setKeepEarlierReplies: (value: boolean) => void;
   setTimeFormatPreference: (value: TimeFormatPreference) => void;
   setWeekStartPreference: (value: WeekStartPreference) => void;

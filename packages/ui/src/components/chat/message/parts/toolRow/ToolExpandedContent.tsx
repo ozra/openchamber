@@ -4,6 +4,7 @@ import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
 import { SimpleMarkdownRenderer } from '../../../MarkdownRenderer';
 import { FormMarkdown } from '../../../FormMarkdown';
 import { MessageFilesDisplay } from '../../../FileAttachment';
+import { ChatFileAction } from '../../../chatFileEditor/ChatFileActions';
 import type { ToolPart as ToolPartType, ToolState as ToolStateUnion } from '@/lib/opencode/model';
 import { HighlightedCode } from '@/components/code/HighlightedCode';
 import { useUIStore } from '@/stores/useUIStore';
@@ -20,6 +21,7 @@ import { fenceUiBlocks } from '../../../uiBlocks/taggedBlocks';
 import { useProgramCheck } from '../../../uiBlocks/useUiBlockComponent';
 import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useI18n } from '@/lib/i18n';
+import { conversationColor } from '@/lib/conversationColors';
 import { extractFirstChangedLineFromDiff, getDiffPatchEntries, getToolFallbackDiff, type DiffPatchEntry } from '../toolDiffUtils';
 import { getToolDiffPreviewText, isToolDiffPreviewOversized } from '../toolDiffPreview';
 import { useStreamingTextThrottle } from '../../../hooks/useStreamingTextThrottle';
@@ -280,7 +282,10 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
                             {parsedQA.map((qa, index) => (
                                 <div key={index} className="space-y-0.5">
                                     <FormMarkdown content={qa.question} size="micro" className="text-muted-foreground" />
-                                    <div dir="auto" className="typography-meta text-foreground whitespace-pre-wrap">{qa.answer}</div>
+                                    <div dir="auto" className="typography-meta whitespace-pre-wrap"
+                                        style={{ color: qa.answer === t('chat.htmlRender.unanswered') ? 'var(--muted-foreground)' : conversationColor('user.answer') }}>
+                                        {qa.answer}
+                                    </div>
                                 </div>
                             ))}
                         </div>,
@@ -350,6 +355,7 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
                                         iconClassName="size-3.5"
                                     />
                                 ) : null}
+                                {entry.filePath && !presentation && <ChatFileAction path={entry.filePath} />}
                                 <HoverTooltip label={t('chat.toolPart.openFileAtFirstChange')}>
                                     <Button
                                         variant="ghost"

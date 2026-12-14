@@ -2,6 +2,7 @@
 
 ## Ownership
 
+`lib/session-host-routes.ts` wires session project moves, chat file editing and the instruction viewer to the same host client factory. The viewer and editor share the managed-process check but enforce independent preferences and authorization.
 `index.js` enables source maps before dynamically loading `runtime.ts` (through its `.js` specifier). Node collects maps only for modules loaded after `setSourceMapsSupport` is called, which is why the runtime is a dynamic import; Bun handles maps itself and does not expose that API, hence the optional call. In a source checkout, the Node entry also registers source resolution before that import.
 `runtime.ts` composes the HTTP server and feature runtimes for web, desktop and
 mobile clients. Each feature owns its contract in `lib/<feature>/DOCUMENTATION.md`.

@@ -1,4 +1,5 @@
 import type { useI18n } from '@/lib/i18n';
+import { StatusRowContainer } from '../../StatusRowContainer';
 import type { useComposerSessionScope } from './useComposerSessionScope';
 import type { useComposerSessionLifecycle } from './useComposerSessionLifecycle';
 import type { useComposerSendAvailability } from './useComposerSendAvailability';
@@ -296,6 +297,11 @@ export function renderComposerForm({
                 </div>
             ) : null}
             <div className={cn('chat-input-column relative overflow-visible', isComposerExpanded && 'flex flex-1 min-h-0 flex-col')}>
+                {isComposerExpanded && currentSessionId ? (
+                    <div className="mb-2 shrink-0 empty:hidden">
+                        <StatusRowContainer />
+                    </div>
+                ) : null}
                 {!mobileCommentActive ? (<>
                 <ComposerDraftTargets
                             isVSCode={isVSCode}

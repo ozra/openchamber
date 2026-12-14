@@ -55,7 +55,19 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
     const previous = Object.keys(values).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
     for (const [name, value] of Object.entries(values)) Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = () => new Promise(() => {});
+    let baselineRequests = 0;
+    let activeCompaction: string | null = null;
+    globalThis.fetch = (input) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (!url.endsWith('/api/instruction-viewer/quote-navigation')) return new Promise(() => {});
+        baselineRequests++;
+        if (baselineRequests === 1) return Promise.resolve(new Response(null, { status: 403 }));
+        return Promise.resolve(Response.json({
+            status: 'ok', orderKnown: true,
+            boundaries: { first: 'older-user', compactions: activeCompaction ? [activeCompaction] : [], active: activeCompaction },
+            rows: [{ id: 'file', label: 'AGENTS.md', path: '/repo/AGENTS.md', text: '<img src="private"> test' }],
+        }));
+    };
     const sdk = OpenCode.make({ baseUrl: 'https://timeline.test', fetch: () => new Promise<Response>(() => {}) });
     const unavailable = (): never => { throw new Error('Quote navigation must not call runtime APIs'); };
     const runtime: RuntimeAPIs = {
@@ -68,6 +80,7 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
     const previousMode = useUIStore.getState().activityRenderMode;
     const previousReasoning = useUIStore.getState().showReasoningTraces;
     const previousRailOpen = useUIStore.getState().isPromptNavigatorPanelOpen;
+    const previousInstructions = useUIStore.getState().showInstructionHistory;
     useUIStore.setState({ activityRenderMode: 'collapsed', showReasoningTraces: true, isPromptNavigatorPanelOpen: false });
     const turn = (prefix: string, created: number): ChatMessageEntry[] => {
         const userId = `${prefix}-user`;
@@ -93,6 +106,8 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
     let store: ChatQuoteHighlightStore | undefined;
     let finishLoad: ((loaded: boolean) => void) | undefined;
     let selectedTurn: string | undefined;
+    let mobile = false;
+    const jumps: string[] = [];
     const ref = React.createRef<MessageListHandle>();
     const host = document.createElement('div'); document.body.append(host);
     const root = createRoot(host);
@@ -110,8 +125,12 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
             <React.Activity mode="visible">
                 <MessageList ref={ref} sessionKey="quote-navigation" messages={messages} isLoadingOlder={false} registerList={register} scrollContainerProps={{ 'data-scrollbar': 'chat' }} />
             </React.Activity>
-            <TimelineRail listRef={ref} scrollRef={railScrollRef} activeTurnId="recent-user"
-                onSelectTurn={(id) => { selectedTurn = id; }} onSelectMessage={() => {}}
+            <TimelineRail key={String(mobile)} isMobile={mobile} listRef={ref} scrollRef={railScrollRef} activeTurnId="recent-user"
+                onSelectTurn={(id) => { selectedTurn = id; jumps.push(id); }}
+                onSelectMessage={({ messageId, instructionId }) => {
+                    jumps.push(messageId);
+                    expect(ref.current?.scrollToMessageId(messageId, { instructionId })).toBe(true);
+                }}
                 canLoadEarlier={false} isLoadingOlder={false} onLoadEarlier={() => {}} />
             <ChatQuoteHighlightLayer store={quoteStore} scrollNode={scrollNode}
                 loadHistoryUntilMessage={async (id) => messages.some((message) => message.info.id === id) || new Promise<boolean>((resolve) => { finishLoad = resolve; })}
@@ -181,9 +200,81 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         expect(host.querySelector('[data-message-id="older-source"]')).toBeNull();
         await act(async () => finishLoad?.(true));
         await expectHighlight('older');
+        expect(baselineRequests).toBe(0);
+        await act(async () => useUIStore.setState({ showInstructionHistory: true }));
+        for (let index = 0; index < 5; index += 1) await flush();
+        expect(baselineRequests).toBe(1);
+        await act(async () => window.dispatchEvent(new window.CustomEvent('openchamber:settings-synced', {
+            detail: { settings: { showInstructionHistory: true } },
+        })));
+        for (let index = 0; index < 5; index += 1) await flush();
+        expect(baselineRequests).toBe(2);
+        const target = 'baseline:quote-navigation:file';
+        const entries = ref.current?.getTimelineLayout?.()?.entries;
+        expect(entries?.slice(0, 3).map(entry => entry.kind === 'ungrouped' && entry.message.info.id))
+            .toEqual(['reconstruction:quote-navigation', 'baseline:quote-navigation', target]);
+        const desktopWidth = Number.parseFloat(rail.querySelector<HTMLElement>('[role="option"]')!.style.width);
+        mobile = true;
+        await render();
+        for (let index = 0; index < 5; index += 1) await flush();
+        const track = host.querySelector<HTMLElement>('[role="listbox"]')!;
+        const instruction = track.querySelector<HTMLElement>('[aria-label*="AGENTS.md"]')!;
+        const prompt = track.querySelector<HTMLElement>('[aria-current="true"]')!;
+        expect(Number.parseFloat(instruction.style.width)).toBeLessThan(desktopWidth);
+        await act(async () => useUIStore.getState().setPromptNavigatorPanelOpen(true));
+        expect(track.textContent).toBe('');
+        const pointer = (type: string, mark: HTMLElement) => act(async () => {
+            track.dispatchEvent(new window.PointerEvent(type, {
+                bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 1, isPrimary: true,
+                clientX: Number.parseFloat(mark.style.insetInlineStart) + 1,
+                clientY: Number.parseFloat(mark.style.top) + 1,
+            }));
+        });
+        jumps.length = 0;
+        await pointer('pointerdown', instruction);
+        await pointer('pointerup', instruction);
+        await pointer('pointermove', prompt);
+        expect(jumps).toEqual([target]);
+        for (let index = 0; index < 5; index += 1) await flush();
+        const summary = [...host.querySelectorAll('summary')].find(row => row.textContent?.includes('AGENTS.md'));
+        if (!summary) throw new Error('Missing instruction disclosure');
+        expect(summary.textContent).toContain('≈6 tokens');
+        expect(summary.closest('[data-message-id]')?.getAttribute('data-message-id')).toBe(target);
+        const details = summary.closest('details')!;
+        expect(details.open).toBe(false);
+        await act(async () => {
+            details.open = true;
+            details.dispatchEvent(new window.Event('toggle'));
+        });
+        expect(details.querySelector('pre')?.textContent).toBe('<img src="private"> test');
+        expect(details.querySelector('img')).toBeNull();
+        await pointer('pointerdown', prompt);
+        await pointer('pointermove', instruction);
+        await pointer('pointermove', instruction);
+        await pointer('pointercancel', instruction);
+        await pointer('pointermove', prompt);
+        expect(jumps).toEqual([target, 'recent-user', target]);
+        expect(track.textContent).toBe('');
+        activeCompaction = 'compact';
+        messages = [...older, {
+            info: { id: activeCompaction, sessionID: 'quote-navigation', role: 'compaction', status: 'completed', reason: 'auto', time: { created: 8 }, summary: 'Earlier turns' },
+            parts: [],
+        }, ...recent];
+        await render();
+        for (let index = 0; index < 6; index += 1) await flush();
+        const afterCompaction = 'baseline:quote-navigation:compact:file';
+        expect(ref.current?.hasMessageRow(target)).toBe(false);
+        expect(ref.current?.hasMessageRow('missing:quote-navigation:start')).toBe(true);
+        expect(ref.current?.hasMessageRow(afterCompaction)).toBe(true);
+        await act(async () => { expect(ref.current?.scrollToMessageId(afterCompaction)).toBe(true); });
+        for (let index = 0; index < 5; index += 1) await flush();
+        expect(host.querySelector(`[data-message-id="${afterCompaction}"] summary`)?.textContent).toContain('AGENTS.md');
+        expect(host.querySelector('[data-message-id="baseline:quote-navigation:compact"] summary')?.textContent).toContain('≈6 tokens');
+        await act(async () => useUIStore.setState({ showInstructionHistory: false }));
+        expect(host.textContent).not.toContain('AGENTS.md');
     } finally {
         await act(async () => root.unmount());
-        useUIStore.setState({ activityRenderMode: previousMode, showReasoningTraces: previousReasoning, isPromptNavigatorPanelOpen: previousRailOpen });
+        useUIStore.setState({ activityRenderMode: previousMode, showReasoningTraces: previousReasoning, isPromptNavigatorPanelOpen: previousRailOpen, showInstructionHistory: previousInstructions });
         globalThis.fetch = originalFetch;
         for (const [name, descriptor] of previous) {
             if (descriptor) Object.defineProperty(globalThis, name, descriptor);

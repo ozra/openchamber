@@ -2,11 +2,15 @@
 import React from 'react';
 
 import { useOpenChatLink } from '@/components/chat/useOpenChatLink';
+import { ChatFileAction } from '@/components/chat/chatFileEditor/ChatFileActions';
+import { ChatFileActionContext } from '@/components/chat/chatFileEditor/chatFileActionContext';
 import { Icon } from '@/components/icon/Icon';
 import type { IconName } from '@/components/icon/icons';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
+import { conversationColor, toolColor } from '@/lib/conversationColors';
 import { useI18n, type I18nKey } from '@/lib/i18n';
-import type { ExtensionWaitNotice, LeadNotice, PageAnswerNotice, PullRequestNotice, SessionNotice } from '@/lib/opencode/session-notices';
+import { noticeClass } from '@/lib/opencode/conversationClass';
+import type { ExtensionWaitNotice, InstructionNotice, LeadNotice, PageAnswerNotice, PullRequestNotice, SessionNotice } from '@/lib/opencode/session-notices';
 import { changeRequestCopy } from '@/lib/source-control/changeRequestCopy';
 import { changeRequestTermOfUrl, useRepositoryUrlMatcher } from '@/lib/source-control/repositoryUrlMatcher';
 import { cn } from '@/lib/utils';
@@ -14,7 +18,7 @@ import { ReasoningTimelineBlock } from './parts/ReasoningPart';
 
 const folderName = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 
-type FoldedSessionNotice = Exclude<SessionNotice, PullRequestNotice | ExtensionWaitNotice | PageAnswerNotice | LeadNotice>;
+type FoldedSessionNotice = Exclude<SessionNotice, PullRequestNotice | ExtensionWaitNotice | PageAnswerNotice | LeadNotice | InstructionNotice>;
 
 const useNoticeTitle = (notice: FoldedSessionNotice): string => {
     const { t } = useI18n();
@@ -44,6 +48,7 @@ const PULL_REQUEST_EVENT_LABEL = {
 } as const satisfies Record<PullRequestNotice['events'][number], I18nKey>;
 
 const ROW_TEXT_CLASS = 'typography-meta !text-[length:var(--text-meta)] !leading-5 sm:!leading-6 tracking-normal';
+const noticeColor = (notice: SessionNotice) => notice.kind === 'command-failed' ? toolColor('shell') : conversationColor(noticeClass(notice));
 
 const PullRequestNoticeRow: React.FC<{ notice: PullRequestNotice }> = ({ notice }) => {
     const { t } = useI18n();
@@ -78,7 +83,7 @@ const PullRequestNoticeRow: React.FC<{ notice: PullRequestNotice }> = ({ notice 
             </span>
             <span
                 className={cn(ROW_TEXT_CLASS, 'flex-shrink-0 font-normal group-hover/notice:underline group-focus-visible/notice:underline')}
-                style={{ color: 'var(--tools-description)' }}
+                style={{ color: noticeColor(notice) }}
             >
                 {t(changeRequestCopy('chat.sessionNotice.pullRequest.title', term), { number: notice.number })}
             </span>
@@ -89,12 +94,12 @@ const PullRequestNoticeRow: React.FC<{ notice: PullRequestNotice }> = ({ notice 
     );
 };
 
-const PlainNoticeLine: React.FC<{ icon: IconName; title: string }> = ({ icon, title }) => (
+const PlainNoticeLine: React.FC<{ notice: SessionNotice; icon: IconName; title: string }> = ({ notice, icon, title }) => (
     <div className="flex w-full min-w-0 items-center gap-1.5 py-1.5 sm:py-1 ps-px pe-2">
         <span className="flex-shrink-0" style={{ color: 'var(--tools-icon)' }}>
             <Icon name={icon} className="h-3.5 w-3.5" />
         </span>
-        <span className={cn(ROW_TEXT_CLASS, 'min-w-0 truncate')} style={{ color: 'var(--tools-description)' }} title={title} dir="auto">
+        <span className={cn(ROW_TEXT_CLASS, 'min-w-0 truncate')} style={{ color: noticeColor(notice) }} title={title} dir="auto">
             {title}
         </span>
     </div>
@@ -103,7 +108,7 @@ const PlainNoticeLine: React.FC<{ icon: IconName; title: string }> = ({ icon, ti
 const ExtensionWaitNoticeRow: React.FC<{ notice: ExtensionWaitNotice; blockId: string }> = ({ notice, blockId }) => {
     const { t } = useI18n();
     if (notice.timerMinutes !== undefined && notice.outcome === 'fired') {
-        return <PlainNoticeLine icon="timer" title={t('chat.waits.timerFired', { minutes: notice.timerMinutes })} />;
+        return <PlainNoticeLine notice={notice} icon="timer" title={t('chat.waits.timerFired', { minutes: notice.timerMinutes })} />;
     }
     return (
         <ReasoningTimelineBlock
@@ -111,6 +116,7 @@ const ExtensionWaitNoticeRow: React.FC<{ notice: ExtensionWaitNotice; blockId: s
             blockId={blockId}
             presentation={{
                 icon: 'timer',
+                labelColor: noticeColor(notice),
                 iconClassName: notice.outcome === 'ended' ? 'text-[var(--status-warning)]' : undefined,
                 title: notice.scriptMinutes === undefined ? notice.subject : t('chat.waits.script', { minutes: notice.scriptMinutes }),
                 expandLabel: t('chat.sessionNotice.showDetails'),
@@ -130,13 +136,14 @@ const PageAnswerNoticeRow: React.FC<{ notice: PageAnswerNotice; blockId: string 
             ? t('chat.sessionNotice.pageAnswer.declined', { title: notice.title })
             : t('chat.sessionNotice.pageAnswer.notDrawn', { title: notice.title });
     const failed = notice.outcome === 'ui-not-drawn';
-    if (!notice.details) return <PlainNoticeLine icon="survey" title={title} />;
+    if (!notice.details) return <PlainNoticeLine notice={notice} icon="survey" title={title} />;
     return (
         <ReasoningTimelineBlock
             text={notice.details}
             blockId={blockId}
             presentation={{
                 icon: failed ? 'error-warning' : 'survey',
+                labelColor: noticeColor(notice),
                 iconClassName: failed ? 'text-[var(--status-error)]' : undefined,
                 title,
                 expandLabel: t('chat.sessionNotice.showDetails'),
@@ -148,16 +155,16 @@ const PageAnswerNoticeRow: React.FC<{ notice: PageAnswerNotice; blockId: string 
     );
 };
 
-const LeadHandoverNoticeRow: React.FC<{ title: string }> = ({ title }) => {
+const LeadHandoverNoticeRow: React.FC<{ notice: Extract<LeadNotice, { kind: 'lead-handover' }> }> = ({ notice }) => {
     const { t } = useI18n();
-    return <PlainNoticeLine icon="lead" title={t('chat.sessionNotice.leadHandover', { title })} />;
+    return <PlainNoticeLine notice={notice} icon="lead" title={t('chat.sessionNotice.leadHandover', { title: notice.title })} />;
 };
 
 const LeadReplyNoticeRow: React.FC<{ notice: Extract<LeadNotice, { kind: 'lead-answer' }>; blockId: string }> = ({ notice, blockId }) => {
     const { t } = useI18n();
     const [single] = notice.answers;
     if (single && notice.answers.length === 1 && notice.suggestions.length === 0) {
-        return <PlainNoticeLine icon="survey" title={t('chat.sessionNotice.leadAnswer', { question: single.question, answer: single.answer })} />;
+        return <PlainNoticeLine notice={notice} icon="survey" title={t('chat.sessionNotice.leadAnswer', { question: single.question, answer: single.answer })} />;
     }
     const details = [
         ...notice.answers.map(({ question, answer }) => `- ${question}\n  **${answer}**`),
@@ -169,6 +176,7 @@ const LeadReplyNoticeRow: React.FC<{ notice: Extract<LeadNotice, { kind: 'lead-a
             blockId={blockId}
             presentation={{
                 icon: 'survey',
+                labelColor: noticeColor(notice),
                 title: t('chat.sessionNotice.leadReply'),
                 expandLabel: t('chat.sessionNotice.showDetails'),
                 collapseLabel: t('chat.sessionNotice.hideDetails'),
@@ -189,6 +197,7 @@ const FoldedNotice: React.FC<{ notice: FoldedSessionNotice; blockId: string }> =
             blockId={blockId}
             presentation={{
                 icon: failed ? 'error-warning' : 'information',
+                labelColor: noticeColor(notice),
                 iconClassName: failed ? 'text-[var(--status-error)]' : undefined,
                 title,
                 expandLabel: t('chat.sessionNotice.showDetails'),
@@ -200,11 +209,41 @@ const FoldedNotice: React.FC<{ notice: FoldedSessionNotice; blockId: string }> =
     );
 };
 
+const InstructionRow = ({ notice, blockId }: { notice: InstructionNotice; blockId: string }) => {
+    const { t } = useI18n();
+    const [expanded, setExpanded] = React.useState(false);
+    const editable = React.useContext(ChatFileActionContext) && notice.path;
+    const disclosure = (
+        <details data-instruction-id={blockId} className="w-full min-w-0" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+            <summary className={cn(ROW_TEXT_CLASS, 'cursor-pointer py-1.5 sm:py-1 hover:underline', editable && 'pe-10')} style={{ color: noticeColor(notice) }}>
+                <span className="inline-flex max-w-[90%] items-baseline gap-2 align-bottom">
+                    <bdi className="truncate" title={notice.path ?? notice.label}>{notice.label}</bdi>
+                    {notice.tokens !== undefined && <span className="shrink-0 tabular-nums">{t('chat.instructions.tokens', { count: notice.tokens })}</span>}
+                </span>
+            </summary>
+            {expanded && <div className="min-w-0 pb-2">
+                {notice.path && <div dir="auto" className="typography-code break-all text-muted-foreground">{notice.path}</div>}
+                <pre dir="auto" className="typography-code leading-[var(--code-block-line-height)] max-h-[60vh] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] select-text">{notice.text}</pre>
+            </div>}
+        </details>
+    );
+    if (!notice.path) return disclosure;
+    return (
+        <div className="relative w-full min-w-0">
+            {disclosure}
+            {editable && <div className="absolute inset-e-0 top-0 flex h-8 items-center">
+                <ChatFileAction path={editable} />
+            </div>}
+        </div>
+    );
+};
+
 export const SessionNoticeBlock: React.FC<{ notice: SessionNotice; blockId: string }> = ({ notice, blockId }) => {
+    if (notice.kind === 'instruction') return <InstructionRow notice={notice} blockId={blockId} />;
     if (notice.kind === 'pull-request') return <PullRequestNoticeRow notice={notice} />;
     if (notice.kind === 'extension-wait') return <ExtensionWaitNoticeRow notice={notice} blockId={blockId} />;
     if (notice.kind === 'page-answer') return <PageAnswerNoticeRow notice={notice} blockId={blockId} />;
     if (notice.kind === 'lead-answer') return <LeadReplyNoticeRow notice={notice} blockId={blockId} />;
-    if (notice.kind === 'lead-handover') return <LeadHandoverNoticeRow title={notice.title} />;
+    if (notice.kind === 'lead-handover') return <LeadHandoverNoticeRow notice={notice} />;
     return <FoldedNotice notice={notice} blockId={blockId} />;
 };

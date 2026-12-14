@@ -103,12 +103,13 @@ export const useToolRowOpenActions = ({
         handleMainClick(event);
     };
 
-    const quickOpenTarget = React.useMemo<{ absolutePath: string; line?: number; toolDiff?: string; toolName: string } | null>(() => {
+    const quickOpenTarget = React.useMemo(() => {
         if (isTaskTool) return null;
         const toolName = normalizedPartTool || part.tool;
         const target = resolveToolQuickOpenTarget(toolName, input, metadata);
         if (!target) return null;
         return {
+            path: target.filePath,
             absolutePath: toAbsoluteFilePath(currentDirectory, target.filePath),
             line: target.line,
             toolDiff: target.patch,

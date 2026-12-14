@@ -23,21 +23,24 @@ The rail owns no transcript data. Rows and their positions come from `MessageLis
 - Only the main rail responds to the app-wide keyboard toggle. Keyboard mode starts at the active turn or the end, arrows step by span, and Page Up or Page Down step by prompt. Pinned rails still handle pointer navigation.
 - Scrolling only moves the frame: it writes the frame's transform and height and renders nothing. React never writes the frame's height.
 - A wheel over the rail scrolls Chat, and a pointer never focuses the rail; only the toggle shortcut does, so keys stay with Chat.
-- Spans rest at the theme's `--timeline-rail-rest-opacity`: `config.timelineRail.restOpacity` when the theme sets it, otherwise 1 on dark themes and 0.55 on light ones (`cssGenerator.ts`). Hover dims the others to the same 0.47 ratio of that value.
-- Prompts and replies paint in the text color; system records in `--timeline-rail-system` (`colors.timelineRail.system`, otherwise `#00FFFF` dark and `#0097A7` light), opaque at rest.
+- Spans use the chat label's `conversationColor` or `toolColor` at full opacity. Hover dims the other spans. System records and instructions have solid fills and no overflow dots.
+- A `response` sits in the user lane but jumps to its owning message. It has no answer preview, prompt box or Page Up/Down stop. A completed tool alone is not evidence of a human response.
 - A span that runs into the next span of its lane shrinks by at most 30% and never below its width; the minimum length is the span width.
-- The rail runs the chat's full height; the transcript and the composer pad their end edge by the rail's room (`[data-timeline-rail]`, set in `ChatContainer` while the timeline rail is the chosen rail; typography.css), at least `12px + 1.25rem`, so it never covers the rail at any interface size.
+- The rail runs the chat's full height. The transcript and composer reserve space at the end edge (`[data-timeline-rail]` in `typography.css`). On phones the gutter reserves the touch target and scrollbar together.
 - A failed tool call keeps its tool color and gets a dot in `--status-error` beside its span on the end side, opaque at rest, so the kind of call that failed stays readable.
-- Tool and thinking spans are lifted to at least the theme's `--timeline-rail-min-lightness` (OKLCH; `config.timelineRail.minLightness`, otherwise 0 on dark themes and 0.62 on light ones). Prompts and replies stay ink. Engines without relative color syntax paint the plain color.
 - Moving the highlight re-renders only the spans it moves between (`RailSpanMark` is memoized; the ring and the dimming are CSS on `aria-selected` and `data-dimmed`).
 - Span content positions never go back, even when the list reports a stale row position.
-- The conversation map shows while the pointer dwells anywhere on the rail track, including gaps between spans, or while keyboard navigation highlights a span. The card still follows individual spans. The map takes no pointer events, so hover, click and wheel stay with the rail and the map closes after the pointer leaves. It renders from the placed spans alone, memoized, so moving the highlight does not re-render it. Preview fills are translucent without blur or shadows.
+- On desktop the conversation map shows while the pointer dwells anywhere on the rail track, including gaps between spans, or while keyboard navigation highlights a span. The card still follows individual spans. The map takes no pointer events, so hover, click and wheel stay with the rail and the map closes after the pointer leaves. It renders from the placed spans alone, memoized, so moving the highlight does not re-render it. Preview fills are translucent without blur or shadows.
 - The `conversationMapVisibility` setting (OCH-046) decides the boxes: `always`, `whenRoom` (all of them, or none, when they do not fit beside the message column) or `off`. The hover card shows on every hover whatever the choice, and the dots go with the boxes. `always` needs no measurement, so the boxes show before the rail has measured the room.
 - The blanket dimming the chat under the map paints at `--surface-background` at 50%, from the rail out to the farthest box, a prompt's. Past that edge it runs 4rem farther and fades to transparent there, so the boxes keep the full dimming and the blanket has no hard edge. It goes with the boxes: it is mounted only while they show and reach over the message column, and never for the hover card alone, which reads clearly enough by itself. It sits below the boxes (`z-10` against `z-20` and the card's `z-30`).
 - `conversationMapVisibility.ts` owns the box widths (box, prompt offset) as both CSS and px. The map and the blanket read them from there, so the room check and what is painted cannot disagree.
 - Map boxes never overlap: prompts are placed first, then each turn's last reply, then the other replies, earlier before later within each group, and a box that collides becomes a dot at its span's position. Prompt boxes sit 2.5rem farther from the rail than reply boxes, both edges, so the map alternates sides like a chat; prompt dots sit farther out than reply dots, as the prompt lane does on the rail.
 
 ## Decisions
+
+### Why the mobile track captures one pointer
+
+Mobile uses the same spans and jump targets as desktop. The marks are half as wide, so a finger can drift across lanes. A smaller lane penalty favors the nearest row while still breaking ties by lane. Only a press that starts on the track takes over scrolling. It jumps immediately, then jumps again when the captured pointer reaches another span. Release, cancellation or lost capture ends the gesture. The track keeps accessible labels and omits the hover card and map even with a keyboard or mouse.
 
 ### Why committed transcript changes and scroll geometry have separate signals
 
@@ -90,10 +93,6 @@ falls back to under a wide message column is already accounted for.
 ### Why long empty stretches are cut instead of drawn to scale
 
 A pure minimap left large holes wherever the transcript is tall but holds few spans: a long answer is one span of at most `maxLength` over a row that maps to far more, and the list's tail spacer adds another hole at the end. The layout cuts every empty stretch down to `gapMax`, then grows the scale until the spans fill the rail again, taking the smallest scale that does so, so dense parts keep their minimap spacing. The short gap that remains is the only sign of a cut; a line marking each one was tried and dropped as noise. The frame maps through the same piecewise anchors, so it moves slower across a cut stretch.
-
-### Why light themes rest translucent by default
-
-Dark ink on a light background reads heavier than light ink on a dark one, so full-strength label colors made the rail heavy on paper-like themes. A lower rest opacity on light themes also lets overlapping spans build up intensity, which shows where many calls sit tight. The default follows the theme variant, so every theme looks right without fork-specific settings, and a theme can override it. Translucency alone still left dark inks heavy on paper, so light themes also lift tool and thinking hues to a minimum OKLCH lightness, which brightens dark hues and leaves light ones alone. A per-theme rail palette was considered and rejected: it would drift from the prefix label colors.
 
 ### Why rem and not px
 

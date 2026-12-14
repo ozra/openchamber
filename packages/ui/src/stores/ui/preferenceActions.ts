@@ -80,6 +80,9 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setShowToolFileIcons'
   | 'setShowLiveActivityPreview'
   | 'setShowTurnChangedFiles'
+  | 'setShowInstructionHistory'
+  | 'setAllowChatFileEditing'
+  | 'setAllowPrivilegedChatFileEditing'
   | 'setKeepEarlierReplies'
   | 'setTimeFormatPreference'
   | 'setWeekStartPreference'
@@ -420,6 +423,16 @@ export const createPreferenceActions: UIStoreSlice<
 
   setShowTurnChangedFiles: (value) => {
     set({ showTurnChangedFiles: value });
+  },
+
+  setAllowChatFileEditing: (value) => {
+    set({ allowChatFileEditing: value });
+  },
+  setAllowPrivilegedChatFileEditing: (value) => {
+    set({ allowPrivilegedChatFileEditing: value });
+  },
+  setShowInstructionHistory: (value) => {
+    set({ showInstructionHistory: value });
   },
 
   setTimeFormatPreference: (value) => {

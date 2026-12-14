@@ -112,11 +112,11 @@ Row paint containment clips content outside each row. The recap is absolutely po
 
 ### Why anchor composer riders together and not position them independently
 
-A shared zero-height anchor on the slot's top edge makes the status row and scroll button follow keyboard movement and the mobile pill morph without jumps. The status row shares the pill's column and distance from the input; its glass chip lives inside `StatusRow` because the size-container root cannot shrink-wrap.
+A shared zero-height anchor on the slot's top edge makes the status row and scroll button follow the native keyboard movement and pill morph together. In a mobile browser the status travels with the form through its portal (see the composer documentation, "One scroll on phones"). Fullscreen input has no floating slot above it, so the form reserves a line above the box itself.
 
-### Why reserve status height before measurement and not only after it appears
+### Why only floating status counts toward overlay height
 
-A fixed minimum reserve keeps the transcript end stationary when the status row appears a commit after opening. Measurement only extends that reserve and includes the external 8 px margin that the node's box omits.
+The floating row's measured box includes the gap above the input. Idle status has no box. Docked status takes space in the transcript, so its measurement wrapper uses `display: contents` to avoid counting the same line twice.
 
 ### Why settle geometry before reveal and not fade an unsettled timeline
 

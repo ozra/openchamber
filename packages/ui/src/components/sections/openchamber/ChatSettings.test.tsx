@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { I18nProvider } from '@/lib/i18n';
 import type { I18nKey } from '@/lib/i18n/store';
 import { buildSettingsSearchResults } from '@/lib/settings/search';
+import { createInitialUIState } from '@/stores/ui/initialState';
 import { useUIStore } from '@/stores/useUIStore';
 
 import { ChatSettings } from './ChatSettings';
@@ -137,6 +138,84 @@ describe('ChatSettings', () => {
       expect(useUIStore.getState().questionsInChat).toBe(false);
     } finally {
       useUIStore.setState({ questionsInChat: false });
+    }
+  });
+
+  test('desktop keeps its cached rail while phones start off and offer only Timeline or Off', async () => {
+    const { chatRailKind, promptNavigatorEnabled } = useUIStore.getState();
+    const { migrate, partialize } = useUIStore.persist.getOptions();
+    const previous = { promptNavigatorEnabled: true, chatRailKind: 'prompt' };
+    try {
+      expect(await migrate?.({ ...previous }, 31)).toMatchObject(previous);
+      window.__OPENCHAMBER_SURFACE__ = 'mobile';
+      const off = { promptNavigatorEnabled: false, chatRailKind: 'timeline' } as const;
+      expect(createInitialUIState()).toMatchObject(off);
+      expect(await migrate?.({ ...previous }, 31)).toMatchObject(off);
+      useUIStore.setState(off);
+      await act(async () => root.render(<I18nProvider><ChatSettings /></I18nProvider>));
+      const row = host.querySelector('[data-settings-item="chat.prompt-navigator"]');
+      if (!row) throw new Error('Missing mobile rail');
+      expect(row.textContent).not.toContain('Prompt navigator');
+      expect(host.querySelector('[data-settings-item="chat.conversation-map"]')).toBeNull();
+      for (const label of ['Timeline', 'Off']) {
+        const choice = [...row.querySelectorAll<HTMLElement>('button, [role="radio"]')].find((item) => item.textContent?.trim() === label);
+        if (!choice) throw new Error(`Missing ${label}`);
+        await act(async () => choice.click());
+        expect(partialize?.(useUIStore.getState())).toMatchObject({ ...off, promptNavigatorEnabled: label === 'Timeline' });
+      }
+    } finally {
+      await act(async () => useUIStore.setState({ chatRailKind, promptNavigatorEnabled }));
+    }
+  });
+
+  test('editing search targets show warnings and privileged editing requires regular editing', async () => {
+    const { allowChatFileEditing, allowPrivilegedChatFileEditing } = useUIStore.getState();
+    try {
+      useUIStore.setState({ allowChatFileEditing: false, allowPrivilegedChatFileEditing: false });
+      await act(async () => root.render(<I18nProvider><ChatSettings /></I18nProvider>));
+      const results = buildSettingsSearchResults({ query: 'edit files', runtimeCtx, t: (key) => key, getPageTitle: (page) => page });
+      for (const id of ['chat.file-editing', 'chat.privileged-file-editing']) {
+        expect(results.find((item) => item.id === id)?.page).toBe('chat');
+        expect(chatSettingsTabForSearchTarget(id)).toBe('messages');
+      }
+      const regular = host.querySelector<HTMLElement>('[data-settings-item="chat.file-editing"]');
+      const privileged = host.querySelector<HTMLElement>('[data-settings-item="chat.privileged-file-editing"]');
+      if (!regular || !privileged) throw new Error('Missing editing settings');
+      expect(regular.textContent).toContain('sensitive information');
+      expect(privileged.textContent).toContain('approved host integration');
+      expect(privileged.getAttribute('aria-disabled')).toBe('true');
+      await act(async () => privileged.click());
+      expect(useUIStore.getState().allowPrivilegedChatFileEditing).toBe(false);
+      await act(async () => regular.click());
+      await act(async () => privileged.click());
+      expect(useUIStore.getState().allowPrivilegedChatFileEditing).toBe(true);
+      await act(async () => regular.click());
+      expect(useUIStore.getState().allowPrivilegedChatFileEditing).toBe(false);
+    } finally {
+      await act(async () => useUIStore.setState({ allowChatFileEditing, allowPrivilegedChatFileEditing }));
+    }
+  });
+
+  test('search finds the instruction history warning and toggle on Messages', async () => {
+    const initial = useUIStore.getState().showInstructionHistory;
+    try {
+      const result = buildSettingsSearchResults({ query: 'AGENTS.md', runtimeCtx, t: (key) => key, getPageTitle: (page) => page })
+        .find((item) => item.id === 'chat.instruction-history');
+      expect(result?.page).toBe('chat');
+      expect(chatSettingsTabForSearchTarget('chat.instruction-history')).toBe('messages');
+      useChatSettingsTabStore.setState({ tab: 'messages' });
+      useUIStore.setState({ showInstructionHistory: false });
+      await act(async () => root.render(<I18nProvider><ChatSettings /></I18nProvider>));
+      const row = host.querySelector<HTMLElement>('[data-settings-item="chat.instruction-history"]');
+      if (!row) throw new Error('Missing instruction history row');
+      expect(row.textContent).toContain('sensitive information');
+      expect(row.getAttribute('aria-pressed')).toBe('false');
+      await act(async () => row.click());
+      expect(row.getAttribute('aria-pressed')).toBe('true');
+      const partialize = useUIStore.persist.getOptions().partialize;
+      expect(partialize?.(useUIStore.getState())).toMatchObject({ showInstructionHistory: true });
+    } finally {
+      await act(async () => useUIStore.setState({ showInstructionHistory: initial }));
     }
   });
 
