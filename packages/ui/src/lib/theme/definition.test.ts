@@ -32,15 +32,15 @@ function palette(css: string) {
 }
 
 describe('compact theme definitions', () => {
-  for (const [variant, instructions, modify, execute, purple, session, thinking] of [
-    ['dark', '#00FFFF', '#F92672', '#E6DB74', '#AE81FF', '#FD971F', '#C8986A'],
-    ['light', '#0097A7', '#B5382B', '#8C6410', '#6B4688', '#9A4A1F', '#80694F'],
+  for (const [variant, instructions, modify, purple, session, thinking] of [
+    ['dark', '#00FFFF', '#F92672', '#AE81FF', '#FD971F', '#C8986A'],
+    ['light', '#0097A7', '#B5382B', '#6B4688', '#9A4A1F', '#80694F'],
   ]) test(`Monozrakai ${variant} shares conversation colors after compaction`, () => {
     const theme = themes.find((item) => item.metadata.id === `monozrakai-${variant}`);
     if (!theme) throw new Error(`Missing Monozrakai ${variant}`);
     const color = palette(new CSSVariableGenerator().generate(requireTheme(compactTheme(theme))));
     for (const name of ['shell', 'bash', 'functions.remote_bash:1', 'execute', 'code']) {
-      expect(color(getToolLabelColorVar(name))).toBe(execute);
+      expect(color(getToolLabelColorVar(name))).toBe(theme.colors.status.warning);
       expect(toolColor(name)).toBe(getToolLabelColorVar(name));
     }
     for (const name of ['write', 'edit', 'apply_patch', 'patch']) expect(color(toolColor(name))).toBe(modify);

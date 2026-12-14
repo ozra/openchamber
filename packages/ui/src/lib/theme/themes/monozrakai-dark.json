@@ -158,7 +158,7 @@
       "automation": "#FD971F",
       "integration": "#E6DB74",
       "tools.modify": "#F92672",
-      "tools.execute": "#E6DB74",
+      "tools.execute": "#FD971F",
       "tools.read": "#A6E22E",
       "tools.research": "#66D9EF",
       "tools.skill": "#AE81FF"
@@ -174,15 +174,15 @@
         "lineNumber": "#505142"
       },
       "labels": {
-        "bash": "#E6DB74",
-        "shell": "#E6DB74",
-        "execute": "#E6DB74",
+        "bash": "#FD971F",
+        "shell": "#FD971F",
+        "execute": "#FD971F",
         "write": "#F92672",
         "edit": "#F92672",
         "multiedit": "#F92672",
         "apply-patch": "#F92672",
         "patch": "#F92672",
-        "remote-bash": "#E6DB74",
+        "remote-bash": "#FD971F",
         "todowrite": "#FD971F",
         "todoread": "#A6E22E",
         "read": "#A6E22E",
