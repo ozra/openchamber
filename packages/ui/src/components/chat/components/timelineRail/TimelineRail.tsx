@@ -132,11 +132,11 @@ const readRowGeometry = (layout: MessageListTimelineLayout, headerPx: number) =>
         if (range) range.last = row.key;
         else rowRangeByEntry.set(entryKey, { first: row.key, last: row.key });
     }
-    return (rowKey: string): RailRowGeometry | undefined => {
-        const range = rowRangeByEntry.get(rowKey) ?? { first: rowKey, last: rowKey };
-        const index = state.indexByKey(range.first);
+    return (key: string, scope: 'entry' | 'row'): RailRowGeometry | undefined => {
+        const range = scope === 'entry' ? rowRangeByEntry.get(key) : undefined;
+        const index = state.indexByKey(range?.first ?? key);
         if (index === undefined) return undefined;
-        const lastIndex = state.indexByKey(range.last) ?? index;
+        const lastIndex = range ? state.indexByKey(range.last) ?? index : index;
         const top = state.positionAtIndex(index);
         if (!Number.isFinite(top)) return undefined;
         const nextTop = state.positionAtIndex(lastIndex + 1);
@@ -313,6 +313,7 @@ export function TimelineRail({
             setMapExtentMetrics(resolveConversationMapExtentMetrics(nextRootFontPx));
         }
         const { placed: next, toRail } = layoutRailSpans({
+            rows: layout.rows,
             spans: projectRailSpans(layout.entries, useUIStore.getState().showReasoningTraces),
             rowGeometry: readRowGeometry(layout, LIST_HEADER_REM * readRootFontPx()),
             contentHeight: node.scrollHeight,

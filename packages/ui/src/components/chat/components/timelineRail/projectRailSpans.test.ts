@@ -4,7 +4,9 @@ import { sessionNoticePart } from '@/lib/opencode/session-notices';
 
 import { projectTurnRecords } from '../../lib/turns/projectTurnRecords';
 import { buildHistoryEntries, type TimelineEntry } from '../../lib/turns/timelineEntries';
+import { buildTimelineRows } from '../../lib/turns/timelineRows';
 import type { ChatMessageEntry } from '../../lib/turns/types';
+import { layoutRailSpans, resolveRailMetrics } from './layoutRailSpans';
 import { isPromptKind, laneOfKind, projectRailSpans } from './projectRailSpans';
 
 const user = (id: string, text: string): ChatMessageEntry => {
@@ -65,6 +67,103 @@ const rowsOf = (messages: ChatMessageEntry[]): TimelineEntry[] => {
 };
 
 describe('projectRailSpans', () => {
+    test('a tall table starts at the reply row even when preceding tools are grouped', () => {
+        const tools = Array.from({ length: 24 }, (_, i) => readTool('work', `call${i}`, 'a.ts', 'ok'));
+        const entries = rowsOf([
+            user('u', 'Check the results'),
+            assistant('work', tools),
+            assistant('reply', [text('reply', 0, '| Field | Result |\n|---|---|\n' + '| count | 42 |\n'.repeat(60))]),
+            user('next', 'Continue'),
+        ]);
+        for (const groupedActivity of [false, true]) {
+            const rows = buildTimelineRows(entries, {
+                groupedActivity, collapsedActivity: false, expandedTurns: new Map(), showReasoningTraces: true,
+            }, []);
+            const replyTop = groupedActivity ? 120 : 848;
+            const nextTop = replyTop + 3000;
+            const layout = layoutRailSpans({
+                spans: projectRailSpans(entries, true),
+                rows,
+                rowGeometry: (key, scope) => {
+                    if (scope === 'entry' && key === 'turn:u') return { top: 0, size: nextTop };
+                    if (key === 'turn:u') return { top: 0, size: 80 };
+                    if (key === 'step:reply') return { top: replyTop, size: 3000 };
+                    if (key === 'turn:next') return { top: nextTop, size: 80 };
+                    return { top: 80, size: replyTop - 80 };
+                },
+                contentHeight: nextTop + 80, railHeight: 800, metrics: resolveRailMetrics(16, 1),
+            });
+            const reply = layout.placed.find(({ span }) => span.messageId === 'reply')!;
+            expect(layout.placed).toHaveLength(27);
+            expect(layout.toRail(replyTop)).toBeCloseTo(reply.top);
+            expect(layout.toRail(replyTop - 100)).toBeLessThan(reply.top);
+            expect(layout.toRail(replyTop + 700)).toBeGreaterThan(reply.top);
+            expect(layout.toRail(nextTop - 300)).toBeLessThan(reply.top + reply.length);
+            expect(layout.toRail(nextTop)).toBeCloseTo(layout.placed.at(-1)!.top);
+        }
+    });
+
+    test('a tall table sharing a message row does not stretch preceding tool headers', () => {
+        const tools = Array.from({ length: 20 }, (_, i) => readTool('a', `c${i}`, 'a', 'ok'));
+        const entries = rowsOf([
+            user('u', 'Check the results'),
+            assistant('a', [...tools, text('a', 0, '| Field | Result |\n|---|---|\n' + '| count | 42 |\n'.repeat(60))]),
+        ]);
+        const rows = buildTimelineRows(entries, {
+            collapsedActivity: false, expandedTurns: new Map(), showReasoningTraces: true,
+        }, []);
+        const layout = layoutRailSpans({
+            spans: projectRailSpans(entries, true), rows,
+            rowGeometry: (key, scope) => {
+                if (scope === 'entry') return { top: 0, size: 3720 };
+                return key === 'turn:u' ? { top: 0, size: 80 } : { top: 80, size: 3640 };
+            },
+            contentHeight: 3920, railHeight: 800, metrics: resolveRailMetrics(16, 1),
+        });
+        const reply = layout.placed.at(-1)!;
+        expect(layout.toRail(620)).toBeLessThan(reply.top);
+        expect(layout.toRail(1420)).toBeGreaterThan(reply.top);
+    });
+
+    test('the visible tail of a live tool group starts after its collapsed header', () => {
+        const tools = Array.from({ length: 10 }, (_, i) => readTool('a', `c${i}`, 'a', 'ok'));
+        const entries = rowsOf([user('u', 'hello'), assistant('a', tools)]);
+        if (entries[0].kind === 'turn') entries[0].isLastTurn = true;
+        const rows = buildTimelineRows(entries, {
+            working: true, groupedActivity: true, collapsedActivity: false, expandedTurns: new Map(), showReasoningTraces: true,
+        }, []);
+        const layout = layoutRailSpans({
+            spans: projectRailSpans(entries, true), rows,
+            rowGeometry: (key, scope) => scope === 'entry'
+                ? { top: 48, size: 300 }
+                : { top: 48 + 100 * rows.findIndex(row => row.key === key), size: 100 },
+            contentHeight: 500, railHeight: 500, metrics: resolveRailMetrics(16, 1),
+        });
+        expect(layout.toRail(248)).toBeCloseTo(layout.placed[4].top);
+    });
+
+    test('a tool after a multi-row answer stays after its last text slice', () => {
+        const paragraph = `Paragraph ${'hello '.repeat(40)}\n\n`;
+        const answer = text('a', 0, paragraph.repeat(24));
+        if (answer.type === 'text') answer.time = { start: 1, end: 2 };
+        const message = assistant('a', [answer, readTool('a', 'c', 'a', 'ok')]);
+        if (message.info.role === 'assistant') message.info.time.completed = 3;
+        const entries = rowsOf([user('u', 'hello'), message]);
+        const rows = buildTimelineRows(entries, {
+            collapsedActivity: false, expandedTurns: new Map(), showReasoningTraces: true,
+        }, []);
+        const layout = layoutRailSpans({
+            spans: projectRailSpans(entries, true), rows,
+            rowGeometry: (key, scope) => scope === 'entry'
+                ? { top: 48, size: 500 * rows.length }
+                : { top: 48 + 500 * rows.findIndex(row => row.key === key), size: 500 },
+            contentHeight: 48 + 500 * rows.length, railHeight: 500, metrics: resolveRailMetrics(16, 1),
+        });
+        expect(rows.length).toBeGreaterThan(2);
+        expect(layout.placed).toHaveLength(3);
+        expect(layout.toRail(48 + 500 * (rows.length - 1))).toBeLessThan(layout.placed[2].top);
+    });
+
     test('one span per prompt, reply text, thinking block and tool call, with stable ids', () => {
         const messages = [
             user('u1', 'Fix the parser'),

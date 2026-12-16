@@ -1,3 +1,4 @@
+import type { TimelineRow } from '../../lib/turns/timelineRows';
 import { laneOfKind, type RailLane, type RailSpan } from './projectRailSpans';
 
 export const RAIL_SPAN_CONTENT_CUTOFF = 10_000;
@@ -64,7 +65,8 @@ export interface RailLayout {
 
 interface LayoutRailSpansInput {
     spans: readonly RailSpan[];
-    rowGeometry: (rowKey: string) => RailRowGeometry | undefined;
+    rows: readonly TimelineRow[];
+    rowGeometry: (key: string, scope: 'entry' | 'row') => RailRowGeometry | undefined;
     contentHeight: number;
     railHeight: number;
     metrics: RailMetrics;
@@ -73,67 +75,123 @@ interface LayoutRailSpansInput {
 interface ContentSpan {
     span: RailSpan;
     contentY: number;
+    frameY: number;
     length: number;
 }
 
 interface Anchor {
     content: number;
     rail: number;
+    textEnd?: number;
 }
 
 const EMPTY_LAYOUT: RailLayout = { placed: [], toRail: () => 0 };
 
-const resolveContentSpans = (
+const renderedRows = (spans: readonly RailSpan[], rows: readonly TimelineRow[]) => {
+    const messages = new Map<string, string>();
+    const cuts = new Map<string, Map<string, { start?: string; continuation?: string }>>();
+    const folds = new Map<string, string>();
+    const continuations = new Set<string>();
+    const boundary = (messageId: string, partId: string) => {
+        let parts = cuts.get(messageId);
+        if (!parts) {
+            parts = new Map();
+            cuts.set(messageId, parts);
+        }
+        const cut = parts.get(partId) ?? {};
+        parts.set(partId, cut);
+        return cut;
+    };
+    for (const row of rows) {
+        if (row.kind === 'turn-message') {
+            const from = row.slice?.from;
+            if (!from) messages.set(row.messageId, row.key);
+            else if (from.offset === 0) boundary(row.messageId, from.partId).start = row.key;
+            else {
+                boundary(row.messageId, from.partId).continuation = row.key;
+                continuations.add(row.key);
+            }
+        } else if (row.kind === 'turn-group' && !row.open) {
+            for (const id of row.messageIds) {
+                if (!messages.has(id)) messages.set(id, row.key);
+            }
+            const first = row.parts[0];
+            if (first) boundary(first.messageID, first.id).start = row.key;
+        } else if (row.kind === 'turn-fold' || row.kind === 'turn-line' || row.kind === 'earlier-lines') {
+            folds.set(row.entry.key, row.key);
+        }
+    }
+
+    let key = '';
+    const keys = spans.map((span, index) => {
+        const first = span.messageId !== spans[index - 1]?.messageId;
+        const cut = span.partId ? cuts.get(span.messageId)?.get(span.partId) : undefined;
+        if (first) {
+            const fold = span.opensTurn ? undefined : folds.get(span.rowKey);
+            key = messages.get(span.messageId) ?? cut?.start ?? fold ?? span.rowKey;
+        } else if (cut?.start) key = cut.start;
+        if (cut?.continuation) {
+            const start = key;
+            key = cut.continuation;
+            return start;
+        }
+        return key;
+    });
+    return { keys, continuations };
+};
+
+const spanOffsets = (
     spans: readonly RailSpan[],
     rowGeometry: LayoutRailSpansInput['rowGeometry'],
-    metrics: RailMetrics,
-): ContentSpan[] => {
-    const located: ContentSpan[] = [];
-    let floor = 0;
+    rendered?: ReturnType<typeof renderedRows>,
+): Array<number | undefined> => {
+    const offsets: Array<number | undefined> = [];
+    const keyAt = (index: number) => rendered ? rendered.keys[index] : spans[index].rowKey;
     let index = 0;
     while (index < spans.length) {
-        const rowKey = spans[index].rowKey;
+        const rowKey = keyAt(index);
         let end = index;
         let rowWeight = 0;
-        while (end < spans.length && spans[end].rowKey === rowKey) {
+        let textWeight = 0;
+        while (end < spans.length && keyAt(end) === rowKey) {
             rowWeight += spans[end].rowWeight;
+            if (spans[end].kind === 'assistant') textWeight += spans[end].rowWeight;
             end += 1;
         }
-        const row = rowGeometry(rowKey);
+        const row = rowGeometry(rowKey, rendered ? 'row' : 'entry');
         if (row && rowWeight > 0) {
-            const pxPerWeight = row.size / rowWeight;
-            let offset = 0;
+            let offset = rendered?.continuations.has(rowKey) ? Math.max(0, row.size - rowWeight) : 0;
+            const extra = rendered && textWeight > 0 ? Math.max(0, row.size - offset - rowWeight) : 0;
+            const pxPerWeight = (row.size - offset - extra) / rowWeight;
             for (let at = index; at < end; at += 1) {
-                const span = spans[at];
-                floor = Math.max(floor, row.top + offset);
-                located.push({ span, contentY: floor, length: resolveSpanLength(span.contentChars, metrics) });
-                offset += span.rowWeight * pxPerWeight;
+                offsets[at] = row.top + offset;
+                offset += spans[at].rowWeight * pxPerWeight;
+                if (extra && spans[at].kind === 'assistant') offset += extra * spans[at].rowWeight / textWeight;
             }
         }
         index = end;
     }
-    return located;
+    return offsets;
 };
 
 const stackSpans = (located: readonly ContentSpan[], contentHeight: number, scale: number, gapMax: number) => {
     const tops: number[] = [];
-    const anchors: Anchor[] = [{ content: 0, rail: 0 }];
-    let previous = anchors[0];
+    let previousY = 0;
+    let previousTop = 0;
     let paintedEnd = 0;
     const advance = (contentY: number): number => {
-        const natural = previous.rail + (contentY - previous.content) * scale;
+        const natural = previousTop + (contentY - previousY) * scale;
         return natural - paintedEnd <= gapMax ? natural : paintedEnd + gapMax;
     };
     for (const entry of located) {
         const top = advance(entry.contentY);
         tops.push(top);
-        previous = { content: entry.contentY, rail: top };
-        anchors.push(previous);
+        previousY = entry.contentY;
+        previousTop = top;
         paintedEnd = Math.max(paintedEnd, top + entry.length);
     }
     const end = advance(contentHeight);
-    anchors.push({ content: contentHeight, rail: end });
-    return { tops, anchors, total: Math.max(end, paintedEnd) };
+    return { tops, end, total: Math.max(end, paintedEnd) };
 };
 
 const shrinkLaneOverlaps = (placed: PlacedRailSpan[], metrics: RailMetrics): void => {
@@ -165,12 +223,23 @@ const interpolate = (anchors: readonly Anchor[]) => (contentY: number): number =
     const from = anchors[low];
     const to = anchors[high];
     const span = to.content - from.content;
-    return span > 0 ? from.rail + ((contentY - from.content) / span) * (to.rail - from.rail) : from.rail;
+    const end = Math.min(from.textEnd ?? to.rail, to.rail);
+    return span > 0 ? from.rail + ((contentY - from.content) / span) * (end - from.rail) : from.rail;
 };
 
-export const layoutRailSpans = ({ spans, rowGeometry, contentHeight, railHeight, metrics }: LayoutRailSpansInput): RailLayout => {
+export const layoutRailSpans = ({ spans, rows, rowGeometry, contentHeight, railHeight, metrics }: LayoutRailSpansInput): RailLayout => {
     if (contentHeight <= 0 || railHeight <= 0) return EMPTY_LAYOUT;
-    const located = resolveContentSpans(spans, rowGeometry, metrics);
+    const packing = spanOffsets(spans, rowGeometry);
+    const rendered = spanOffsets(spans, rowGeometry, renderedRows(spans, rows));
+    const located: ContentSpan[] = [];
+    spans.forEach((span, index) => {
+        const estimate = packing[index];
+        if (estimate === undefined) return;
+        const previous = located.at(-1);
+        const contentY = Math.max(previous?.contentY ?? 0, estimate);
+        const frameY = Math.min(contentHeight, Math.max(previous?.frameY ?? 0, rendered[index] ?? estimate));
+        located.push({ span, contentY, frameY, length: resolveSpanLength(span.contentChars, metrics) });
+    });
     const total = (scale: number) => stackSpans(located, contentHeight, scale, metrics.gapMax).total;
     const baseScale = railHeight / contentHeight;
     const maxScale = Math.max(baseScale, 1);
@@ -186,7 +255,7 @@ export const layoutRailSpans = ({ spans, rowGeometry, contentHeight, railHeight,
         }
         scale = high;
     }
-    const { tops, anchors } = stackSpans(located, contentHeight, scale, metrics.gapMax);
+    const { tops, end } = stackSpans(located, contentHeight, scale, metrics.gapMax);
     const placed = located.map((entry, index) => {
         const top = Math.max(0, Math.min(tops[index], railHeight - metrics.minLength));
         return {
@@ -197,6 +266,11 @@ export const layoutRailSpans = ({ spans, rowGeometry, contentHeight, railHeight,
         };
     });
     shrinkLaneOverlaps(placed, metrics);
+    const anchors: Anchor[] = [{ content: 0, rail: 0 }];
+    placed.forEach(({ span, top, length }, index) => {
+        anchors.push({ content: located[index].frameY, rail: top, textEnd: span.kind === 'assistant' ? top + length : undefined });
+    });
+    anchors.push({ content: contentHeight, rail: end });
     return { placed, toRail: interpolate(anchors) };
 };
 

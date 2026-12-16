@@ -23,7 +23,7 @@ const metrics: RailMetrics = {
     frameMinHeight: 6,
     hairline: 1,
 };
-const layoutRailSpans = (input: Omit<Parameters<typeof layoutWith>[0], 'metrics'>) => layoutWith({ ...input, metrics });
+const layoutRailSpans = (input: Omit<Parameters<typeof layoutWith>[0], 'metrics' | 'rows'>) => layoutWith({ ...input, rows: [], metrics });
 const findAt = (placed: readonly PlacedRailSpan[], y: number, lane: Parameters<typeof findRailSpanAt>[2]) => findRailSpanAt(placed, y, lane, metrics);
 import type { RailSpan, RailSpanKind } from './projectRailSpans';
 

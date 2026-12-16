@@ -14,7 +14,7 @@ The rail owns no transcript data. Rows and their positions come from `MessageLis
 
 ## Invariants
 
-- Spans and the frame map content offsets through the same anchors (`RailLayout.toRail`), so the frame covers exactly the spans Chat shows.
+- The frame maps each rendered row's start to its first painted span. The frame and pointer targets use the same painted tops, even when a collapsed header represents many calls.
 - Spans come from the rows the list renders, in list order, so span tops only grow. `findRailSpanAt` depends on that; placement clamps against a fixed bound to keep it true at the rail's end.
 - Every rail size is set in rem (`RAIL_SIZES_REM`) and resolved to px snapped to whole device pixels (`resolveRailMetrics`), so the rail follows the interface size setting like the rest of the UI and its thin gaps stay sharp. Only the offset that clears the overlay scrollbar is px, because the scrollbar is.
 - Every span is at least `minLength` tall, and every point within `hitReach` of a span reaches exactly one span.
@@ -58,9 +58,11 @@ The preview waits 220 ms before opening so a pointer crossing the rail does not 
 
 `ChatViewport` has the raw messages, but grouping them into rows (notices that open turns, hidden prompts merged into the previous turn, synthetic context folded away) is the turn projection's job. Reading `TimelineEntry[]` from the list means the rail shows the entries Chat shows; since upstream renders an entry as several rows (v2.8.1), the entry's key is its head row's key and the rail maps it to the run of rows that entry renders.
 
-### Why spans are spread inside a row by estimated height
+### Why the frame uses rendered rows and the marks use the whole turn
 
-The list knows where each row is, not where a tool call sits inside a turn. The rail splits each row between its spans by a rough rendered height (text by line count, tool rows and notices by a fixed header height), so a tool call lands near where it renders. Measuring part elements in the DOM would only work for mounted rows, and the rest of the rail would disagree with them.
+Packing marks into the height of a collapsed tool group would put many click targets on the same pixel. The rail spreads them across the turn by weight. Those weights are a poor estimate of scroll position: a tall table in the final reply can push its estimated start far down the turn.
+
+The frame uses LegendList's positions for message rows, folds, groups and part boundaries. A collapsed group's visible tail starts at its own message slice. Only spans sharing a rendered row need estimated offsets within it. Extra height goes to the text so a table cannot stretch preceding tool headers. A text continuation keeps the original span, and the frame stays inside the painted text until the next span starts. Rebuilding these anchors during layout leaves scroll updates with two binary searches and no transcript DOM scans.
 
 An entry ends at the position of the following row when available, so estimated sizes count before their rows mount. The projection caches by entry identity and reasoning setting, so it can reuse unchanged rows during streamed updates without serving spans for a different visibility setting.
 
