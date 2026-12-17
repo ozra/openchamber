@@ -15,6 +15,7 @@ or extending these scripts. The methodology rules they enforce come from
 | `bun run profile:animation` | What a CSS animation costs, isolated from the app. |
 | `bun run profile:switch` | How long switching sessions from the sidebar takes, cold and warm. |
 | `bun run profile:startup` | How long a packaged Desktop build (from process spawn), or the web app with `--url` (from navigation start), takes to mount and become usable. |
+| `bun run profile:nsh` | Compare the same local NSH history with a quiet feed, reconstructed live traffic and synthetic concurrency. See [the isolated desktop replay](nsh/README.md). |
 | `bun run profile:browser` | A manually driven capture, for interactions that cannot be scripted. |
 | `bun run profile:heap` | How much JS heap and DOM the page keeps after hovering and opening N sessions. |
 | `bun run profile:composer` | What each new composer line costs in style recalculation. |
@@ -174,6 +175,37 @@ A cold open loads only the tail of the history, so the page holds fewer rows
 than the user who watched the session live; wheel up until the whole history
 is loaded before measuring what scales with rows. Busy-time figures on such a
 session can flip between runs; render-probe counts are the stable proof.
+
+## Scrolling A Long Transcript
+
+`profile:nsh` scripts continuous gestures over a warm transcript. For a
+hand-driven probe over CDP, or to measure fully loaded history:
+
+- **Scroll with `Input.synthesizeScrollGesture`, not `mouseWheel` events.**
+  Each `Input.dispatchMouseEvent` wheel is a gesture of its own, so every
+  event starts with a scroll-target hit test on the main thread
+  (`FindScrollTargetOnMainThread`), half the hit-test time of the run. A
+  trackpad or a synthesized gesture pays it once per gesture.
+- **Load the history first.** A cold open holds the last ten turns; press
+  "Load older" at the top until the record count stops growing (a 100-turn
+  agentic seed came to 901 records and 480,000 px).
+- **Headless hides costs a user pays.** It composites in software, so GPU
+  process figures mean nothing there, and it skipped the accessibility pass a
+  macOS accessibility client adds (15 ms/s of main thread while scrolling
+  headed on the maintainer's laptop). Quote process CPU from headed runs.
+- **What a scroll costs splits in two.** Scrolling back and forth over 800 px,
+  where no row mounts, cost 40 to 50 ms/s of main thread headless (0.6 ms a
+  frame); scrolling through the history at 3,000 px/s cost about twice that.
+  The difference is rows mounting: the new row's style recalc, its React
+  render and commit, forced layouts in layout effects, and Markdown parsed
+  again for every remount.
+- **Timings swing twofold between identical runs** on a laptop where other
+  agents work. Ten alternating headed pairs left a 20% main-thread change
+  undecided. Trace counts (`Layerize`, `UpdateLayoutTree` element counts,
+  paints) are stable and say whether a mechanism moved; process CPU says
+  whether it paid, and only with many pairs. Toggling a stylesheet every
+  second inside one page cancels slow drift, but its A/A read 8% lower main
+  thread in the "on" segments, so subtract an A/A run of the same length.
 
 ## OpenCode's Own Web UI Beside Ours
 
@@ -817,7 +849,15 @@ the run.
 per launch, from navigation start, and also records every request made until
 `usable` with its bytes, grouped by endpoint. `--cache cold` (default) uses an
 empty profile per launch, a first visit; `--cache warm` reuses one profile, a
-returning user.
+returning user. `--rtt <ms>` delays every HTTP request as `profile:switch`
+does, which is where what the window paints from its own storage shows up.
+`--warmup-url <url>` loads another URL in the warm-up launches: with
+`?session=<id>` there and `--transcript`, the measured launches restore that
+session the way a returning user's launch does; a measured launch that shows
+no restored session fails. Each web launch ends with CDP `Browser.close`
+before the kill: Chrome commits localStorage about 5 s after a write, so a
+killed browser loses the last-session pointer the launch just saved and the
+next launch has nothing to restore.
 
 ```bash
 bun run profile:startup -- --url http://127.0.0.1:4599 --runs 10 --warmup 1 --cache cold
@@ -894,6 +934,28 @@ OPENCHAMBER_TEST_CHROME=/path/to/chrome node --test scripts/perf/chat-quote-popo
 
 It skips without Chrome and fails on an explicit invalid Chrome path, the same as the JSON tree test.
 
+## Chat image preview regression
+
+`chat-image-preview.browser.test.mjs` renders the real `ToolOutputDialog` with the UI stylesheet in an isolated Vite fixture. At 1407×900 it opens a 64×64 image and an 88×24 badge, and checks that each keeps its natural size under a title row as wide as the card, that the row's six controls (zoom out, the percent, zoom in, Fit, download, close) stay inside it, that clicking the picture keeps the viewer open, that a completed click beside it dismisses it, and that a 2000×1000 image still fits the window. When `OPENCHAMBER_TEST_SCREENSHOT_DIR` is set, it also writes the 64×64 and badge screenshots there. Like the tests around it, it stays on loopback and stops what it started.
+
+```bash
+node --test scripts/perf/chat-image-preview.browser.test.mjs
+OPENCHAMBER_TEST_CHROME=/path/to/chrome node --test scripts/perf/chat-image-preview.browser.test.mjs
+```
+
+It skips without Chrome and fails on an explicit invalid Chrome path.
+
+## Chat picture viewer gestures
+
+`chat-image-viewer.browser.test.mjs` renders the real `ToolOutputDialog` with a gallery of three pictures (a wide screenshot, a tall one, a 64×64 icon) in an isolated Vite fixture. In the card at 1407×900 with a mouse it checks that Ctrl + wheel zooms around the pointer, that an arrow key pans a zoomed picture and steps at fit, that the first Escape returns to fit and the next closes, that the strip follows and a press on it opens a picture without closing, that stepping stops at the last picture, that Home and End move along the strip, and that a zoomed icon is seen through the full frame until Fit. On a 390×844 phone with touch emulation it checks a two-finger pinch, a pan while zoomed, that a tap hides and shows the bar without closing, that swipes page both ways and spring back at the end, and that a short swipe down keeps the viewer while a long one closes it. It stays on loopback and stops what it started.
+
+```bash
+node --test scripts/perf/chat-image-viewer.browser.test.mjs
+OPENCHAMBER_TEST_CHROME=/path/to/chrome node --test scripts/perf/chat-image-viewer.browser.test.mjs
+```
+
+It skips without Chrome and fails on an explicit invalid Chrome path.
+
 ## Paused goal row regression
 
 `session-goal-row.browser.test.mjs` renders the real `SessionGoalRow` with the UI stylesheet in the phone layout (`mobile-pointer`, touch, 360, 375 and 390 px, plus a 768 px row) in an isolated Vite fixture with its own optimizer cache. Only the row's goal hooks and its action are stubbed: a paused goal with a long objective and a token budget. In every locale it checks that the localized paused hint shows whole beside Resume, Resume's localized label shows whole beside its icon, Resume stays inside the row and the row does not overflow; on the narrow widths the token count must be gone (the goal dialog keeps it), on the wide row it must show whole. A longer translation or a layout change that gives the count priority fails it. Like the tests around it, it stays on loopback and stops what it started.
@@ -915,6 +977,17 @@ OPENCHAMBER_TEST_CHROME=/path/to/chrome node --test scripts/perf/html-render-pag
 ```
 
 It skips without Chrome and fails on an explicit invalid Chrome path, the same as the JSON tree test.
+
+## Header tab strip drag regression
+
+`session-tabs-drag-scroll.browser.test.mjs` renders the real `SessionTabsStrip` with the UI stylesheet in an isolated Vite fixture that has its own optimizer cache: eight tabs in a 560 px strip. It presses the first tab, drags it to the right edge, keeps the pointer there until the strip stops moving, and checks that the strip never scrolls past its scroll range, that the range ends with the last tab's right edge at the strip's edge, and that the drop leaves it there. Before the fix the dragged tab's own translate widened the scroll range, so the strip kept scrolling for as long as the pointer stayed at the edge and snapped back on release. Like the tests around it, it stays on loopback and stops what it started.
+
+```bash
+node --test scripts/perf/session-tabs-drag-scroll.browser.test.mjs
+OPENCHAMBER_TEST_CHROME=/path/to/chrome node --test scripts/perf/session-tabs-drag-scroll.browser.test.mjs
+```
+
+It skips without Chrome and fails on an explicit invalid Chrome path.
 
 ## profile:heap
 

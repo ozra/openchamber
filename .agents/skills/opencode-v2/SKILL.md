@@ -57,7 +57,8 @@ a directory, and only one the user is working in:
   the last-used directory it warmed at startup.
 - **Fan-out is the failure:** a loop over every project, worktree or store
   directory starts one fleet each. A refresh after a catalog event re-reads
-  only the directories the events named; they are already running.
+  only the directories the events named that this app has opened; they are
+  already running, and one it never opened has nothing cached to refresh.
 - **Releasing one:** 2.x has no `/instance/dispose`. `DELETE /api/debug/location`
   (`client.debug.location.evict`) with the directory disposes that location;
   `GET /api/debug/location` lists the running ones and starts none.
@@ -76,8 +77,13 @@ the workaround goes and the record comes from OpenCode.
   `archive-store.js` entries to OpenCode after start
   (`packages/web/server/lib/opencode/DOCUMENTATION.md`, session archive state).
 - **1.x sessions created after the one-shot migration**:
-  `v1-migration-topup.js` rewinds the migration cursor before a managed start,
-  only when no revisited session has 2.x activity.
+  `v1-migration-topup.ts` runs before a managed start. It builds a temporary
+  copy of the database holding only the 1.x sessions with no 2.x copy that
+  1.x changed after the migration, lets the OpenCode about to start import
+  that copy, and adds the rows it wrote to the real database. OpenCode's
+  import rewrites every session it walks, so it never sees one already in
+  2.x. The bundled server carries the Bun build of that import, since the
+  Node build makes it a no-op (`packages/web/opencode-server/DOCUMENTATION.md`).
 - **Error bodies**: the generated client drops the body of an HTTP status a
   route does not declare, so session update/delete/archive report the status
   without OpenCode's message or log `ref`.
@@ -95,7 +101,7 @@ mutations; built-in provider plugins setting
 attribution headers only when the client has not set its own, so a client can
 name itself to a provider (today some plugins overwrite provider-level
 headers). Dropped: an import route for missing 1.x
-sessions (the top-up workaround is enough); `agent.list` waiting for plugin
+sessions (the top-up imports them on a copy of the database); `agent.list` waiting for plugin
 activation (2.4.0 made every route answer at once, and waiting is the
 client's job). Check the newest tag before re-asking.
 
@@ -114,13 +120,11 @@ Watched upstream issues, checked on every new tag (status with
 
 ## Patches over OpenCode's bugs
 
-The bundled server carries two fixes for OpenCode's file watching on Windows
-(`packages/web/opencode-server/windows-folder-watch.mjs`, reasons in the
-`DOCUMENTATION.md` beside it). On every new tag, read
-`git diff vPINNED..vNEWEST -- packages/core/src/filesystem/watcher.ts packages/core/src/filesystem/location-watcher.ts packages/core/src/vcs.ts`
+The bundled server carries patches in `packages/web/scripts/prepare-opencode-server.mjs` and `packages/web/opencode-server/` (reasons in `packages/web/opencode-server/DOCUMENTATION.md`). On every new tag, read
+`git diff vPINNED..vNEWEST -- packages/core/src/filesystem/watcher.ts packages/core/src/filesystem/location-watcher.ts packages/core/src/vcs.ts packages/core/src/mcp/stdio.ts packages/core/src/mcp/pool.ts packages/cli/script/build.ts`
 and say for each patch whether it stays:
 
-- **Deleted folder** (`fs.watch` wrapper): goes when `watcher.ts` itself closes
+- **Deleted folder** (`fs.watch` wrapper in `windows-folder-watch.mjs`): goes when `watcher.ts` itself closes
   a watch whose event carries an absolute path, or stops using `fs.watch` for
   folders. Nothing fails when OpenCode changes here, so only this check finds
   a patch that is no longer needed or no longer reached.
@@ -131,6 +135,32 @@ and say for each patch whether it stays:
   cause. The build cannot see a `HEAD` watch that moved to another path while
   the old text stayed, so check that `location-watcher.ts` still subscribes
   with `type: "file"`.
+- **MCP pooling defaults and chat `cwd` pooling** (`mcpPoolCwdPlugin` in
+  `packages/web/scripts/prepare-opencode-server.mjs` + `packages/web/opencode-server/mcp-pool-cwd.mjs`):
+  rewrites `makeEntry` so non-legacy local stdio MCP servers under the managed
+  chats root pool under `<chatsRoot>` unless `pool: false` (preserving explicit
+  `cwd`), and local servers in regular projects keep `pool: false` unless opted
+  in. Remote servers keep OpenCode's own rule (2.5.0 pools them unless
+  `pool: false`, legacy or using an `identity`). Bundling
+  fails if `makeEntry`, its `pooled` expression, the shared slot's `spec` in `open`,
+  or the pool key's `McpStdio.resolveCwd` call changes: port the rewrite, or
+  remove it if OpenCode changes its default pooling and chat-directory keying.
+  The private fallback keeps the original location directory. Never rewrite the
+  `makeEntry` directory: legacy negotiation and refused shared handshakes reuse
+  it for private connections.
+- **Bundled worker threads** (`workerUrlPlugin` and `workerEntries` in
+  `packages/web/scripts/prepare-opencode-server.mjs`): bundles `photon-worker`
+  and `claude-folder-worker` as `.mjs` files beside `chunks/`. Bundling fails if
+  either specifier or entrypoint disappears, and checking `packages/cli/script/build.ts`
+  catches any new worker thread OpenCode adds on a new tag.
+- **Directory-scoped `/api/experimental/generate/*`** (`generateLocationPlugin` in
+  `packages/web/scripts/prepare-opencode-server.mjs`): rewrites `GenerateHandler`
+  so requests carrying `location[directory]` or `x-opencode-directory` resolve
+  that project's location instead of `global.config`, while requests without a
+  directory keep `global.config`. Lets project-scoped custom providers work in
+  Walkthrough and Small Model calls. Bundling fails if `GenerateHandler`'s
+  `services` line or handler return statement changes: port the rewrite, or drop
+  it when upstream OpenCode honors the request directory itself.
 
 A patch is removed or ported only after its Windows scenario ran on the new
 tag's staged server: delete an open worktree and see idle CPU fall back to
@@ -232,6 +262,28 @@ gap.
   `experimental.skill.file`, and a prompt that attaches one can fail with
   `SkillLoadError` (502). OpenCode caches a read body per digest for the life
   of the process, so testing a failing read needs a fresh OpenCode.
+- **Input no longer unarchives a session** (2.4.4, #67365): prompt, command,
+  skill and shell leave `time.archived` as it is. OpenChamber restores a
+  session itself after a user's prompt, command or skill
+  (`sync/user-message-resume.ts`, the `/api/openchamber/sessions/:id/send`
+  route); shell, queued auto-sends and guest prompts leave it archived, and
+  archiving pauses an active goal (`session-goal/runtime.ts`).
+- **Message `tokens` are context-sized** (2.4.4, #67833): the `contextTokens`
+  field is gone, and `tokens` already describes the context window, so summing
+  them gives the context size directly.
+- **A new session without a configured default model takes the last used
+  one** (2.4.5, #68099): `model.default` falls back to the model of the most
+  recently updated unarchived top-level session, across all projects, before
+  the first available model.
+- **The model can cancel its own background work** (2.4.5, #68207): the
+  built-in `cancel` tool takes the ids from `<background-result>` tags.
+  There is still no HTTP route for it, so `stopBackgroundShell` and
+  `stopSubagent` keep their cancellation note.
+- **ripgrep on the agent's shell `PATH`** (2.4.5) comes only from OpenCode's
+  own release builds, which embed `rg`, or from `OPENCODE_RIPGREP_PATH`. The
+  desktop's bundled server stages the pinned `rg` and sets that variable; the
+  web package does not, so there the shell finds one only on the system
+  `PATH` or after OpenCode's grep tool downloaded it.
 - **Tool results carry no structured output on the wire.** The UI reads
   `content` text and `metadata`; a tool's `output` schema change (2.3.0 made
   edit/write strings and patch `{}`) does not reach it.
@@ -314,34 +366,47 @@ and one real turn through the staged server
 (`packages/web/opencode-server/DOCUMENTATION.md`). A bump also runs the check in
 *Patches over OpenCode's bugs*.
 
+Two pieces of the staged server keep outbound requests on HTTP/1.1 and move
+with `@opencode/core`:
+
+- `packages/web/package.json` pins `undici` exactly to the version
+  `@opencode/core` pins (8.12.3 for 2.5.1). Set it to the new core's pin, so
+  `bun.lock` keeps a single `undici` 8 copy. `opencode-server/http1-fetch.mjs`
+  branches on the runtime's undici major (`process.versions.undici`), so a new
+  major needs those branches checked too.
+- `scripts/prepare-opencode-server.mjs` (`clientTlsHttp1Plugin`) patches
+  `@opencode/core/dist/effect/client-tls/client-tls.node.js`, inserting
+  `allowH2: false` after `new Agent({ connect: {`. When upstream changes that
+  text the build fails on purpose; find the `Agent` construction again and
+  update the patch, or drop it when upstream already forces HTTP/1.1.
+
 Set `opencode.url` in `flake.nix` to the same `vX.Y.Z` tag and run
 `nix flake update opencode` from the OpenChamber root. Include `flake.nix` and
 `flake.lock` in the bump. OpenChamber's Bun cache derives from `bun.lock` through
 bun2nix; OpenCode's dependency hashes come from the pinned upstream source.
 There is no hash-baking workflow to repair a mismatched pin after merge.
-Run `nix build --no-link .#openchamber .#openchamber-desktop`; `nix-eval` CI
-also evaluates and builds both on x86_64-linux, aarch64-linux and aarch64-darwin.
-If Nix is unavailable locally, report that and require those CI jobs to pass.
+
+Never build or evaluate with Nix on the maintainer's laptop (`nix build`,
+`nix eval`, `nix flake check`) unless he asks for it: a local build takes the
+machine for a long time and proves nothing that CI does not, because
+`nix-eval` builds `.#openchamber` and `.#openchamber-desktop` on all three
+systems, aarch64-darwin included. `nix flake update opencode` only rewrites the
+lock and stays part of the bump.
 
 The OpenCode `node_modules` hash comes from the tag's `nix/hashes.json` unless
 the per-tag table in `flake.nix` (`hash = { "vX.Y.Z" = { <system> = ...; }; }`)
 overrides it. OpenCode's bot refreshes `hashes.json` on `dev` after a release,
-so a tag whose release changed dependencies ships stale hashes. On a hash
-mismatch, add an entry for the new tag with all three systems and drop the old
-tag's entry:
+so a tag usually ships stale hashes. Get them from one CI run:
 
-- **aarch64-darwin**: the `got:` of a local `nix build --no-link .#openchamber`.
-- **x86_64-linux and aarch64-linux**: push the bump, then
-  `gh workflow run nix-eval.yml --ref <branch>`; each failing job's log shows
-  `got:`. Add both, push, and run it again until all three jobs pass. Building
-  OpenCode's own flake in Docker (`node_modules_updater`) gives a different
-  hash, because it uses OpenCode's nixpkgs and Bun, not ours. An Apple Silicon
-  Mac cannot compute x86_64-linux at all: `nixos/nix` under Rosetta or qemu
-  fails on the pty, and Bun crashes under qemu (no AVX).
+1. Commit the bump, push, and run `gh workflow run nix-eval.yml --ref <branch>`
+   once.
+2. Each failing job's log (`gh run view <id> --log-failed`, grep `got:`) gives
+   that system's hash. Replace the old tag's entry with one for the new tag
+   holding all three `got:` values, commit and push.
+3. Stop there. Do not rerun `nix-eval` to confirm the hashes: the `got:` values
+   are what Nix computed, and the next CI run on that branch (the merge into
+   `main`) checks them. Rerun only when that first run failed for a reason
+   other than a hash mismatch.
 
-The Linux half is part of the bump, not a separate decision: once the bump is
-committed and the local darwin build passes, push the branch and run
-`nix-eval` without asking, then fix the hashes, commit, push and rerun until
-all three jobs pass. The bump is done only then. A darwin mismatch means the
-Linux hashes are stale too, so run `nix-eval` even when you cannot see them fail
-locally.
+Building OpenCode's own flake in Docker (`node_modules_updater`) gives a
+different hash, because it uses OpenCode's nixpkgs and Bun, not ours.

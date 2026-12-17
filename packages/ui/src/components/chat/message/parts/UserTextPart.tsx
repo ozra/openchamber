@@ -142,7 +142,7 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
         const skill = skillByName.get(name);
         if (!skill) return;
         if (!isSkillFilePath(skill.path)) {
-            openSkillSettings(skill.name);
+            openSkillSettings(skill.name, effectiveDirectory);
             return;
         }
         if (edit) edit(skill.path);
@@ -369,6 +369,7 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
                     isCollapsed && "line-clamp-2",
                     collapsibleUserMessages && isTruncated && !messageExpanded && "cursor-pointer"
                 )}
+                data-user-text-part={part.id}
                 data-user-message-collapsed={isCollapsed && normalizedRenderingMode === 'markdown' ? '' : undefined}
                 ref={textRef}
                 onClick={handleClick}

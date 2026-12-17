@@ -1,5 +1,4 @@
 import type React from 'react';
-import type { LegendListRef } from '@legendapp/list/react';
 import type { MessageViewportAnchor, ViewportAnchorAlignment } from '../lib/scroll/messageViewportAnchor';
 import type { TimelineEntry } from '../lib/turns/timelineEntries';
 import type { TimelineRow as TimelineRowRecord } from '../lib/turns/timelineRows';
@@ -8,7 +7,7 @@ export type RenderEntry = TimelineEntry;
 export type RenderRow = TimelineRowRecord;
 export type TurnEntry = Extract<RenderEntry, { kind: 'turn' }>;
 
-export type ToggleTurnActivity = (turnId: string) => void;
+export type ToggleTurnActivity = (key: string, options?: { open?: boolean; deep?: boolean }) => void;
 
 export type RetryOverlay = {
     sessionId: string;
@@ -29,16 +28,16 @@ export type TimelineScrollContainerProps = {
     onClick?: React.MouseEventHandler<HTMLDivElement>;
     'data-scrollbar'?: string;
     'data-scroll-shadow'?: string;
+    'data-orientation'?: string;
 };
 
 export interface MessageListHandle {
-    resolveUiPageMessageId: (messageId: string, partId: string) => string;
-    scrollToUiPageRow: (messageId: string) => boolean;
     scrollToTurnId: (turnId: string, options?: { behavior?: ScrollBehavior }) => boolean;
     scrollToMessageId: (messageId: string, options?: { behavior?: ScrollBehavior; instructionId?: string }) => boolean;
     captureViewportAnchor: () => MessageViewportAnchor | null;
     restoreViewportAnchor: (anchor: MessageViewportAnchor) => boolean;
     alignViewportAnchor: (anchor: MessageViewportAnchor) => ViewportAnchorAlignment;
+    unreadReplyStart: () => { readonly anchor: Omit<MessageViewportAnchor, 'offsetTop'>; readonly index: number } | null;
     hasMessageRow: (messageId: string) => boolean;
     holdViewportAnchor: (anchor: { messageId: string; offsetTop: number }) => void;
     isHistoryVirtualized: () => boolean;
@@ -51,5 +50,10 @@ export interface MessageListHandle {
 export interface MessageListTimelineLayout {
     entries: readonly TimelineEntry[];
     rows: readonly RenderRow[];
-    state: ReturnType<LegendListRef['getState']>;
+    state: {
+        indexByKey: (key: string) => number | undefined;
+        positionAtIndex: (index: number) => number;
+        sizeAtIndex: (index: number) => number | undefined;
+        listen: (type: 'totalSize' | 'lastPositionUpdate', listener: () => void) => () => void;
+    };
 }

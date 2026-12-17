@@ -5,13 +5,14 @@ import {
   formatPaceDelta,
   formatQuotaWindowValueLabel,
   formatQuotaResetLabel,
+  formatQuotaResetDuration,
   formatWindowLabel,
   resolvePaceTone,
   useQuotaPaceNow,
 } from '@/lib/quota';
 import { quotaWindowShowsPercent } from '@/lib/quota/utils';
 import { UsageProgressBar } from './UsageProgressBar';
-import { useQuotaStore } from '@/stores/useQuotaStore';
+import { useQuotaStore, type QuotaMachine } from '@/stores/useQuotaStore';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useUIStore } from '@/stores/useUIStore';
 import { UsageGiftResetButton } from '@/components/usage/UsageGiftResetButton';
@@ -27,6 +28,7 @@ interface UsageCardProps {
   onToggle?: (enabled: boolean) => void;
   providerId?: QuotaProviderId;
   showGiftReset?: boolean;
+  machine?: QuotaMachine;
 }
 
 export const UsageCard: React.FC<UsageCardProps> = ({
@@ -39,9 +41,11 @@ export const UsageCard: React.FC<UsageCardProps> = ({
   onToggle,
   providerId,
   showGiftReset = false,
+  machine = null,
 }) => {
   const { t } = useI18n();
   const displayMode = useQuotaStore((state) => state.displayMode);
+  const resetDisplay = useQuotaStore((state) => state.resetDisplay);
   const timeFormatPreference = useUIStore((state) => state.timeFormatPreference);
   const now = useQuotaPaceNow(true);
   const usedPercent = window.usedPercent;
@@ -66,7 +70,10 @@ export const UsageCard: React.FC<UsageCardProps> = ({
     timeFormatPreference,
     providerId,
   );
-  const resetText = resetLabel ? t('settings.usage.card.resetsAt', { time: resetLabel }) : '';
+  const resetDuration = resetDisplay === 'relative' ? formatQuotaResetDuration(window.resetAt, { now }) : null;
+  const resetText = resetDuration
+    ? t('settings.usage.card.resetsIn', { duration: resetDuration })
+    : resetLabel ? t('settings.usage.card.resetsAt', { time: resetLabel }) : '';
   const windowLabel = formatWindowLabel(title);
 
   return (
@@ -89,7 +96,7 @@ export const UsageCard: React.FC<UsageCardProps> = ({
           </div>
         </div>
         <div className="flex items-center justify-end gap-1">
-          {showGiftReset && providerId && <UsageGiftResetButton window={window} providerId={providerId} />}
+          {showGiftReset && providerId && <UsageGiftResetButton window={window} providerId={providerId} machine={machine} />}
           <div aria-label={paceAria} className="typography-ui-label text-foreground tabular-nums">
             {percentText}
           </div>

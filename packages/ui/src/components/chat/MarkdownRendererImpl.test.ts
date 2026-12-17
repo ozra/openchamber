@@ -23,7 +23,7 @@ mock.module('@/lib/router/openSessionFromRoute', () => ({
   openSession: async () => undefined,
   openSessionLink: async () => undefined,
 }));
-mock.module('@/hooks/useEffectiveDirectory', () => ({ useEffectiveDirectory: () => '/project', resolveEffectiveDirectory: () => '/project' }));
+mock.module('@/hooks/useEffectiveDirectory', () => ({ useEffectiveDirectory: () => '/project', useChatColumnDirectory: () => '/project', useVisibleDirectory: () => '/project', resolveEffectiveDirectory: () => '/project' }));
 // Its hooks pull in the session side panel and the stores behind it; these tests draw no tracker chips.
 mock.module('@/components/sourceBoard/openTrackerItem', () => ({
   trackerTargetOfUrl: () => null,
@@ -602,6 +602,8 @@ test('native copy uses the selected Markdown and current plain-text setting', as
   copy();
   expect(copied.get('text/plain')).toBe('**chosen**');
   expect(copied.get('text/html')).toContain('<strong>chosen</strong>');
+  // The composer reads this marker to paste OpenChamber's own copy as the Markdown source; an inline selection gets a span so it stays inline elsewhere.
+  expect(copied.get('text/html')).toBe('<span data-openchamber-copy=""><strong>chosen</strong></span>');
   state.copyMessagesAsPlainText = true;
   copy();
   expect(copied.get('text/plain')).toBe('chosen');
@@ -679,6 +681,59 @@ test('desktop prose menu follows the copy setting and prevents the menu fallback
   } finally { write.mockRestore(); state.copyMessagesAsPlainText = false; document.getSelection()?.removeAllRanges(); }
 });
 
+// Writes of the async clipboard: the desktop menu, the message Copy button and the selection export all end in copyMarkdownToClipboard.
+const richClipboardWrites = async <T>(run: () => Promise<T>): Promise<Record<string, string>[]> => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'ClipboardItem');
+  class FakeClipboardItem { constructor(readonly items: Record<string, Blob>) {} static supports = () => false; }
+  Object.defineProperty(globalThis, 'ClipboardItem', { value: FakeClipboardItem, configurable: true, writable: true });
+  const written: Record<string, Blob>[] = [];
+  const write = spyOn(navigator.clipboard, 'write').mockImplementation(async (items) => {
+    for (const item of items) if (item instanceof FakeClipboardItem) written.push(item.items);
+  });
+  try {
+    await run();
+    return await Promise.all(written.map(async (items) => Object.fromEntries(await Promise.all(Object.entries(items).map(async ([type, blob]) => [type, await blob.text()] as const)))));
+  } finally {
+    write.mockRestore();
+    if (original) Object.defineProperty(globalThis, 'ClipboardItem', original);
+    else Reflect.deleteProperty(globalThis, 'ClipboardItem');
+  }
+};
+
+test('desktop menu copy marks rich HTML: a span for an inline selection, a div for blocks', async () => {
+  await render('**menu** copy\n\n- one\n- two');
+  const strong = host.querySelector('strong');
+  const list = host.querySelector('ul');
+  if (!strong || !list) throw new Error('Missing prose');
+  const select = (node: Element) => {
+    const range = document.createRange(); range.selectNode(node);
+    document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
+  };
+  try {
+    select(strong);
+    const [inline] = await richClipboardWrites(async () => { window.dispatchEvent(new Event('openchamber:copy', { cancelable: true })); await Promise.resolve(); });
+    expect(inline?.['text/html']).toBe('<span data-openchamber-copy=""><strong>menu</strong></span>');
+    select(list);
+    const [block] = await richClipboardWrites(async () => { window.dispatchEvent(new Event('openchamber:copy', { cancelable: true })); await Promise.resolve(); });
+    expect(block?.['text/html']?.startsWith('<div data-openchamber-copy="">')).toBe(true);
+    expect(block?.['text/html']).toContain('>one</li>');
+  } finally { document.getSelection()?.removeAllRanges(); }
+});
+
+test('the message Copy button and the selection export mark their HTML, and the plain text stays unmarked', async () => {
+  const { copyAssistantText } = await import('./message/copyAssistantText');
+  const { copySelectionMarkdown } = await import('./messageSelection/selectionExport');
+  const [button] = await richClipboardWrites(() => copyAssistantText('Some **bold** text'));
+  expect(button?.['text/html']?.startsWith('<div data-openchamber-copy="">')).toBe(true);
+  expect(button?.['text/html']).toContain('<strong>bold</strong>');
+  expect(button?.['text/plain']).toBe('Some **bold** text');
+  const [selection] = await richClipboardWrites(() => copySelectionMarkdown([
+    { kind: 'answer', key: 'm1', messageId: 'm1', segments: ['An *answer*'], providerID: null, modelID: null },
+  ]));
+  expect(selection?.['text/html']?.startsWith('<div data-openchamber-copy="">')).toBe(true);
+  expect(selection?.['text/html']).toContain('<em>answer</em>');
+});
+
 test('wrap settings update the actual Markdown root without replacing content', async () => {
   await render('same source');
   const paragraph = host.querySelector('p');
@@ -739,28 +794,6 @@ test('same-source theme repaint keeps nodes and publishes syntax variables on th
   expect(markdown?.style.getPropertyValue('--md-syntax-keyword')).toBe(currentTheme.colors.syntax.base.keyword);
   expect(markdown?.style.getPropertyValue('--md-syntax-keyword')).not.toBe(oldColor);
   currentTheme = getDefaultTheme(false);
-});
-
-test('only blocks the stream commits after mount enter, never the first, cascading by 55ms', async () => {
-  await act(() => root.render(null));
-  const draw = (content: string, live: boolean) => act(() => root.render(React.createElement(I18nProvider, null,
-    React.createElement(Renderer.MarkdownContent, { content, mode: 'streaming', isStreaming: live, enableFileReferences: false }))));
-  const entering = () => Array.from(host.querySelectorAll<HTMLElement>('.oc-md-block-enter'));
-  // A message that mounts mid-stream shows what it already holds without a reveal.
-  await draw('First.\n\nSecond.', true);
-  expect(entering()).toHaveLength(0);
-  await draw('First.\n\nSecond.\n\nThird.\n\nFourth.\n\nFifth.\n\nSixth.\n\nSeventh.\n\nEighth.', true);
-  const blocks = entering();
-  expect(blocks.map((block) => block.textContent)).toEqual(['Third.', 'Fourth.', 'Fifth.', 'Sixth.', 'Seventh.', 'Eighth.']);
-  expect(blocks.map((block) => block.style.getPropertyValue('--oc-md-enter-delay'))).toEqual(['', '55ms', '110ms', '165ms', '220ms', '220ms']);
-  const third = blocks[0];
-  await draw('First.\n\nSecond.\n\nThird.\n\nFourth.\n\nFifth.\n\nSixth.\n\nSeventh.\n\nEighth.', false);
-  expect(entering()[0]).toBe(third);
-  await act(() => root.render(null));
-  // A fresh streamed reply: the first block never shimmers, the second does.
-  await draw('One.', true);
-  await draw('One.\n\nTwo.', true);
-  expect(entering().map((block) => block.textContent)).toEqual(['Two.']);
 });
 
 test('exports the shared Markdown renderer with bounded real highlighting and no media requests or controls', async () => {

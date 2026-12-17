@@ -21,7 +21,9 @@ const ANDROID_FIREFOX_UA = 'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133
 // changing these numbers, with or without the event Safari may skip.
 class FakeViewport extends EventTarget {
     offsetTop = 0;
+    offsetLeft = 0;
     height = SCREEN_HEIGHT;
+    width = 820;
 }
 
 // An iPad wider than 768px is a tablet surface, not mobile.
@@ -37,10 +39,17 @@ describe('useMobileViewportPin', () => {
     let nextCheck = 1;
     let now = 0;
     let viewport = new FakeViewport();
+    // What the ResizeObserver mock watches, so a test can report a resize.
+    let observed: Array<{ target: Element; wake: () => void }> = [];
 
-    const setup = (device: Device) => {
+    /** Report a resize of `target` the way ResizeObserver does. */
+    const resizeObserved = (target: Element) => {
+        observed.filter((entry) => entry.target === target).forEach((entry) => entry.wake());
+    };
+
+    const setup = (device: Device, userAgent = IPAD_UA) => {
         dom = new Window({ url: 'http://localhost/' });
-        Object.defineProperty(dom.navigator, 'userAgent', { value: device.userAgent ?? IPAD_UA });
+        Object.defineProperty(dom.navigator, 'userAgent', { value: device.userAgent ?? userAgent });
         Object.defineProperty(dom.navigator, 'maxTouchPoints', { value: device.maxTouchPoints });
         Object.defineProperty(dom, 'matchMedia', {
             value: (query: string) => ({ matches: device.standalone && query === '(display-mode: standalone)' }),
@@ -64,8 +73,16 @@ describe('useMobileViewportPin', () => {
             },
             cancelAnimationFrame: (id: number) => frames.delete(id),
             ResizeObserver: class {
-                observe() {}
-                disconnect() {}
+                private readonly callback: () => void;
+                constructor(callback: () => void) {
+                    this.callback = callback;
+                }
+                observe(target: Element) {
+                    observed.push({ target, wake: this.callback });
+                }
+                disconnect() {
+                    observed = observed.filter((entry) => entry.wake !== this.callback);
+                }
             },
             IS_REACT_ACT_ENVIRONMENT: true,
         });
@@ -99,9 +116,18 @@ describe('useMobileViewportPin', () => {
 
         const formRef = React.createRef<HTMLFormElement>();
         const columnRef = React.createRef<HTMLDivElement>();
-        const Composer = () => {
+        let slotLeft = 0;
+        let slotWidth = 820;
+        // Text wraps taller once the form is narrower than this width.
+        let wrap: { below: number; height: number } | undefined;
+        const heightOf = (form: HTMLFormElement) => {
+            const width = Number.parseFloat(form.style.width);
+            return wrap && width < wrap.below ? wrap.height : formHeight;
+        };
+        const Composer = ({ focused = surface.isFocused }: { focused?: boolean }) => {
             useMobileViewportPin({
                 ...surface,
+                isFocused: focused,
                 isFullscreen: false,
                 formRef,
                 editorRef: React.createRef(),
@@ -109,9 +135,30 @@ describe('useMobileViewportPin', () => {
             useDockedColumnAboveKeyboard(surface.isDocked, formRef, revealNothing);
             return (
                 <div ref={columnRef} data-composer-bound="">
-                    <form ref={formRef} style={{ position: 'relative' }}>
-                        <textarea />
-                    </form>
+                    <div data-composer-slot ref={(slot) => {
+                        if (slot) slot.getBoundingClientRect = () => new dom.DOMRect(slotLeft, FORM_BOTTOM - formHeight, slotWidth, formHeight);
+                    }}>
+                        <div style={{ display: 'contents' }}>
+                            <form ref={(form) => {
+                                formRef.current = form;
+                                if (!form) return;
+                                form.getBoundingClientRect = () => {
+                                    const offset = Number.parseFloat(form.style.top || '0');
+                                    const fixed = form.style.position === 'fixed';
+                                    return new dom.DOMRect(
+                                        fixed ? Number.parseFloat(form.style.left) || 0 : slotLeft,
+                                        fixed ? offset : FORM_BOTTOM - formHeight + offset,
+                                        fixed ? Number.parseFloat(form.style.width) || 0 : slotWidth,
+                                        heightOf(form),
+                                    );
+                                };
+                                Object.defineProperty(form, 'offsetHeight', { configurable: true, get: () => heightOf(form) });
+                                Object.defineProperty(form, 'scrollHeight', { configurable: true, get: () => heightOf(form) });
+                            }} style={{ position: 'relative' }}>
+                                <textarea />
+                            </form>
+                        </div>
+                    </div>
                 </div>
             );
         };
@@ -123,18 +170,18 @@ describe('useMobileViewportPin', () => {
 
         const form = formRef.current;
         if (!form) throw new Error('composer form did not mount');
-        // happy-dom has no layout: report the in-flow box, moved by the lift.
-        form.getBoundingClientRect = () => {
-            const offset = Number.parseFloat(form.style.top || '0');
-            return new dom.DOMRect(0, FORM_BOTTOM - formHeight + offset, 820, formHeight);
-        };
-        Object.defineProperty(form, 'offsetHeight', { get: () => formHeight });
-        Object.defineProperty(form, 'scrollHeight', { get: () => formHeight });
-        const editor = form.querySelector('textarea');
-        if (!editor) throw new Error('composer editor did not mount');
         const column = columnRef.current;
         if (!column) throw new Error('chat column did not mount');
-        return { form, editor, column, unmount: () => act(() => root.unmount()) };
+        const editor = form.querySelector('textarea');
+        if (!editor) throw new Error('composer editor did not mount');
+        return {
+            form, editor, column,
+            setSlot: (left: number, width: number) => { slotLeft = left; slotWidth = width; },
+            /** Make the form `height` tall while its applied width is under `below`. */
+            wrapBelowWidth: (below: number, height: number) => { wrap = { below, height }; },
+            setFocused: (focused: boolean) => act(() => root.render(<Composer focused={focused} />)),
+            unmount: () => act(() => root.unmount()),
+        };
     };
 
     beforeEach(() => {
@@ -142,6 +189,7 @@ describe('useMobileViewportPin', () => {
         checks = new Map();
         now = 0;
         viewport = new FakeViewport();
+        observed = [];
         spyOn(performance, 'now').mockImplementation(() => now);
     });
 
@@ -336,5 +384,125 @@ describe('useMobileViewportPin', () => {
 
         await unmount();
         expect(column.style.height).toBe('');
+    });
+
+    test('keeps the focused Android composer aligned when the viewport changes', async () => {
+        setup({ maxTouchPoints: 5, standalone: false }, 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile');
+        viewport.width = 844;
+        const { form, editor, setSlot, wrapBelowWidth, setFocused, unmount } = await mountComposer(120, {
+            isMobile: true,
+            isDocked: false,
+            isDraftScreen: false,
+            isFocused: false,
+        });
+        setSlot(0, 844);
+        editor.focus();
+        await setFocused(true);
+        expect(document.activeElement).toBe(editor);
+        expect(form.style.left).toBe('0px');
+        expect(form.style.width).toBe('844px');
+
+        setSlot(12, 366);
+        // The text wraps taller only once the hook applies the narrower width,
+        // so the top is right only when it measures after setting that width.
+        wrapBelowWidth(844, 160);
+        expect(form.offsetHeight).toBe(120);
+        viewport.width = 390;
+        viewport.height = SCREEN_HEIGHT - KEYBOARD_HEIGHT;
+        dom.dispatchEvent(new dom.Event('resize'));
+        expect(document.activeElement).toBe(editor);
+        expect(form.style.left).toBe('12px');
+        expect(form.style.width).toBe('366px');
+        expect(form.style.top).toBe(`${SCREEN_HEIGHT - KEYBOARD_HEIGHT - 160}px`);
+
+        viewport.offsetLeft = 20;
+        viewport.width = 340;
+        viewport.dispatchEvent(new Event('resize'));
+        expect(form.style.left).toBe('20px');
+        expect(form.style.width).toBe('340px');
+
+        viewport.height = SCREEN_HEIGHT;
+        viewport.dispatchEvent(new Event('resize'));
+        expect(form.style.top).toBe(`${SCREEN_HEIGHT - 160}px`);
+        expect(form.style.left).toBe('20px');
+        expect(form.style.width).toBe('340px');
+        expect(document.activeElement).toBe(editor);
+
+        editor.blur();
+        await setFocused(false);
+        expect(form.style.position).toBe('');
+        expect(form.style.left).toBe('');
+        expect(form.style.width).toBe('');
+        expect(form.style.top).toBe('');
+        await unmount();
+    });
+
+    test('fits the focused composer to a narrowed slot on the observer wake, with no viewport event', async () => {
+        setup({ maxTouchPoints: 5, standalone: false }, 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile');
+        viewport.width = 844;
+        const { form, editor, setSlot, setFocused, unmount } = await mountComposer(120, {
+            isMobile: true,
+            isDocked: false,
+            isDraftScreen: false,
+            isFocused: false,
+        });
+        setSlot(0, 844);
+        editor.focus();
+        await setFocused(true);
+        holdStill(2000);
+        expect(form.style.width).toBe('844px');
+        // The tracker has settled: only the idle check is waiting.
+        expect(frames.size).toBe(0);
+        expect(checks.size).toBe(1);
+
+        // A side panel opens and the chat column narrows; the window and the
+        // visual viewport stay as they were, so only the slot reports it.
+        setSlot(0, 520);
+        const slot = form.closest('[data-composer-slot]');
+        if (!slot) throw new Error('composer slot did not mount');
+        resizeObserved(slot);
+        expect(form.style.left).toBe('0px');
+        expect(form.style.width).toBe('520px');
+        expect(document.activeElement).toBe(editor);
+        await unmount();
+    });
+
+    test('waits for usable Android viewport geometry and retains the last usable pin', async () => {
+        setup({ maxTouchPoints: 5, standalone: false }, 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile');
+        viewport.offsetLeft = 900;
+        viewport.width = 100;
+        const { form, editor, setFocused, unmount } = await mountComposer(120, {
+            isMobile: true,
+            isDocked: false,
+            isDraftScreen: false,
+            isFocused: false,
+        });
+        editor.focus();
+        await setFocused(true);
+        expect(document.activeElement).toBe(editor);
+        expect(form.style.position).not.toBe('fixed');
+        expect(form.style.left).toBe('');
+        expect(form.style.width).toBe('');
+
+        viewport.offsetLeft = 20;
+        viewport.width = 390;
+        viewport.dispatchEvent(new Event('resize'));
+        expect(form.style.position).toBe('fixed');
+        expect(form.style.left).toBe('20px');
+        expect(form.style.width).toBe('390px');
+
+        viewport.width = 0;
+        viewport.dispatchEvent(new Event('resize'));
+        expect(form.style.left).toBe('20px');
+        expect(form.style.width).toBe('390px');
+        expect(document.activeElement).toBe(editor);
+
+        viewport.offsetLeft = 30;
+        viewport.width = 350;
+        viewport.dispatchEvent(new Event('resize'));
+        expect(form.style.left).toBe('30px');
+        expect(form.style.width).toBe('350px');
+        expect(document.activeElement).toBe(editor);
+        await unmount();
     });
 });

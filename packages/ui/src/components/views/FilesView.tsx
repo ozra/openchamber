@@ -97,7 +97,6 @@ export const FilesView: React.FC<FilesViewProps> = ({ visible = true, onCloseFil
     canvasState, closeState, diagram, draft, fileDirectory, fileDocument, fileSaving, layout, scope, search, tabs,
     viewModes, isMobile, runtime, t, visible,
   });
-  const fileFreshness = useFileFreshness({ diagram, draft, fileDocument, fileSaving, scope, tabs, t, visible });
   const fileClosing = useFileClosing({
     canvasState, closeState, draft, fileDocument, fileOpening, fileSaving, layout, scope, tabs, isMobile, onCloseFile,
     visible,
@@ -124,8 +123,9 @@ export const FilesView: React.FC<FilesViewProps> = ({ visible = true, onCloseFil
   useFileEditorKeybinds({ editor, fileKinds, viewModes, isMobile });
   const fileEditorExtensions = useFileEditorExtensions({ editor, fileComments, fileLanguage, mobileKeyboard, scope, tabs, themes, files, git, isMobile, t });
   const fileAssets = useFileAssets({ draft, fileDocument, fileKinds, fileSaving, scope, tabs, viewModes, files, isMobile, runtime, t });
+  const fileFreshness = useFileFreshness({ diagram, draft, fileDocument, fileSaving, scope, tabs, t, visible, keepsPdfPreview: fileAssets.keepsPdfPreview });
   const artifacts = useArtifactPreview({
-    draft, fileAssets, fileDocument, fileFreshness, fileKinds, imageFullscreen, imageNavigation, layout, tabs, viewModes,
+    draft, fileAssets, fileSaving, fileDocument, fileFreshness, fileKinds, imageFullscreen, imageNavigation, layout, tabs, viewModes,
     files, t,
   });
   useFileImageLoading({ fileDocument, fileKinds, scope, tabs, files, t });
@@ -147,7 +147,7 @@ export const FilesView: React.FC<FilesViewProps> = ({ visible = true, onCloseFil
   });
   const htmlContent = () => renderFileHtmlPreview({ fileAssets, fileDocument, tabs, runtime, t });
   const sourceEditor = () => renderFileSourceEditor({
-    draft, editor, fileComments, fileDocument, fileEditorExtensions, fileKinds, filePreviewRendering, mobileKeyboard,
+    draft, editor, fileSaving, fileComments, fileDocument, fileEditorExtensions, fileKinds, filePreviewRendering, mobileKeyboard,
     navigationMask, isMobile, t, visible,
   });
   const extensionNotice = renderFileExtensionNotice({ fileCanvas, fileKinds, t });

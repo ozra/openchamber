@@ -72,7 +72,7 @@ const headWatchPlugin = (rewritten) => ({
       const code = await Bun.file(args.path).text();
       const names = 'const names = new Set(input.type === "file" ? [path.basename(input.target)] : input.names);';
       const check = 'if (file && !names.has(file))';
-      if (!code.includes(names) || !code.includes(check)) return { loader: 'js', contents: code };
+      if (!code.includes(names) || !code.includes(check)) return undefined;
       rewritten.add(args.path);
       return {
         loader: 'js',
@@ -80,6 +80,275 @@ const headWatchPlugin = (rewritten) => ({
           .replace(names, `${names} const headUnchanged = globalThis.__openchamberHeadGuard?.(input);`)
           .replace(check, 'if (file && (!names.has(file) || headUnchanged?.()))'),
       };
+    });
+  },
+});
+
+const mcpPoolCwdPlugin = (rewritten) => ({
+  name: 'opencode-mcp-pool-cwd',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]@opencode[/\\]core[/\\]dist[/\\]chunks[/\\][^/\\]+\.js$/ }, async (args) => {
+      let code = await Bun.file(args.path).text();
+      const original = code;
+      const sharedDirectory = 'spec.target.type === "local" && spec.target.config.cwd === undefined ? (globalThis.__openchamberMcpCwd?.(spec.directory) ?? spec.directory) : spec.directory';
+      const poolAnchor = 'const open = (key, spec) => {';
+      if (code.includes(poolAnchor)) {
+        const start = code.indexOf(poolAnchor);
+        const field = /spec,(\s*endpointLoads,\s*shared: true,)/y;
+        field.lastIndex = code.indexOf('spec,', start);
+        const match = field.lastIndex === -1 ? null : field.exec(code);
+        if (!match) throw new Error('Cannot find MCP pooled connection spec');
+        rewritten.add('shared-directory');
+        code = `${code.slice(0, match.index)}spec: { ...spec, directory: ${sharedDirectory} },${match[1]}${code.slice(match.index + match[0].length)}`;
+        const warning = 'input.spec.target.type === "local" && input.spec.target.config.cwd === undefined && !unfixed.has(input.spec.name)';
+        if (!code.includes(warning)) throw new Error('Cannot find MCP unfixed cwd warning');
+        code = code.replace(warning, `${warning} && globalThis.__openchamberIsChatDirectory?.(input.spec.directory) !== true`);
+      }
+      const keyCwd = 'resolveCwd(spec.directory, configuredCwd)';
+      if (code.includes(keyCwd)) {
+        rewritten.add('pool-key');
+        code = code.replace(keyCwd, `resolveCwd(${sharedDirectory}, configuredCwd)`);
+      }
+      const anchor = 'const makeEntry = (name, config, started) => {';
+      const pooledLine = 'const pooled = identity === undefined && config.protocol !== "legacy" && (config.type === "remote" ? config.pool !== false : config.pool === true && environment.local === true);';
+      const makeEntryIdx = code.indexOf(anchor);
+      if (makeEntryIdx === -1) return code === original ? undefined : { loader: 'js', contents: code };
+      const pooledIdx = code.indexOf(pooledLine, makeEntryIdx);
+      if (pooledIdx === -1) return undefined;
+      rewritten.add('defaults');
+      const pooledReplacement = 'const isChatDir = globalThis.__openchamberIsChatDirectory?.(location.directory) === true; const pooled = identity === undefined && config.protocol !== "legacy" && (config.type === "remote" ? config.pool !== false : environment.local === true && (config.pool === true || (isChatDir && config.pool !== false)));';
+      return {
+        loader: 'js',
+        contents: `${code.slice(0, pooledIdx)}${pooledReplacement}${code.slice(pooledIdx + pooledLine.length)}`,
+      };
+    });
+  },
+});
+
+const CONVERSATION_REVERT_MARKER = 'openchamber:conversation-revert:v1';
+const STAGED_FILE_REVERT = 'openchamber:staged-file-revert';
+const STAGED_FILE_REVERT_DEFECT = `Symbol.for(${JSON.stringify(STAGED_FILE_REVERT)})`;
+const preserveRevertFilesPlugin = (rewritten) => ({
+  name: 'opencode-preserve-revert-files',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]@opencode[/\\]protocol[/\\]dist[/\\]groups[/\\]session\.js$/ }, async ({ path }) => {
+      const code = await Bun.file(path).text();
+      const endpoint = /\.add\(HttpApiEndpoint\.post\("session\.revert\.stage",[\s\S]+?\n\s*\}\)\)\)/;
+      const match = endpoint.exec(code);
+      if (!match) throw new Error('Cannot find the OpenCode revert stage endpoint');
+      const conversation = match[0]
+        .replaceAll('session.revert.stage', 'session.revert.conversation')
+        .replace('/revert/stage', '/revert/conversation-only')
+        .replace(', files: Schema.Boolean.pipe(Schema.optional)', ', clear: Schema.Boolean.pipe(Schema.optional), expectedMessageID: SessionMessage.ID.pipe(Schema.optional)')
+        .replace('SessionBusyError, UnknownError]', `SessionBusyError, UnknownError, Schema.Struct({ code: Schema.Literal(${JSON.stringify(STAGED_FILE_REVERT)}) }).annotate({ httpApiStatus: 409 })]`)
+        .replace('Stage session revert', 'Stage conversation rewind')
+        .replace('Stage or move a reversible session boundary and optionally apply its file changes.', 'Stage a reversible session boundary without touching workspace files.');
+      rewritten.add('endpoint');
+      return { loader: 'js', contents: code.replace(endpoint, `${match[0]}\n    ${conversation}`) };
+    });
+    build.onLoad({ filter: /[/\\]@opencode[/\\]server[/\\]dist[/\\]chunks[/\\][^/\\]+\.js$/ }, async ({ path }) => {
+      const code = await Bun.file(path).text();
+      const handler = /\.handle\("session\.revert\.stage",[\s\S]+?\n\s*\}\)\)(?=\.handle\("session\.revert\.clear")/;
+      const match = handler.exec(code);
+      if (!match) return undefined;
+      const call = 'session.revert.stage({ ...ctx.params, ...ctx.payload })';
+      const invocation = `${call}.pipe(`;
+      if (!match[0].includes(invocation)) throw new Error('Cannot find the OpenCode revert stage invocation');
+      const conversation = match[0].replaceAll('"session.revert.stage"', '"session.revert.conversation"')
+        .replace('files: ctx.payload.files', 'clear: ctx.payload.clear')
+        .replace(invocation, `session.revert.stage({ ...ctx.params, ...ctx.payload, files: ctx.payload.clear ? "clear-conversation" : "preserve" }).pipe(
+          Effect.catchCause((cause) => cause.reasons.length === 1 && __ocCause.isDieReason(cause.reasons[0]) && cause.reasons[0].defect === ${STAGED_FILE_REVERT_DEFECT}
+            ? Effect.fail({ code: ${JSON.stringify(STAGED_FILE_REVERT)} })
+            : Effect.failCause(cause)), `);
+      rewritten.add('handler');
+      return { loader: 'js', contents: `import { Cause as __ocCause } from "effect";\n${code.replace(handler, `${match[0]}${conversation}`)}` };
+    });
+    build.onLoad({ filter: /[/\\]@opencode[/\\]core[/\\]dist[/\\]chunks[/\\][^/\\]+\.js$/ }, async ({ path }) => {
+      const code = await Bun.file(path).text();
+      const adapter = /(sessions\.operations\.revert\.stage\(input\.sessionID, \{\s*messageID: input\.messageID,\s*files: input\.files,)/;
+      if (adapter.test(code)) {
+        rewritten.add('adapter');
+        return { loader: 'js', contents: code.replace(adapter, '$1 expectedMessageID: input.expectedMessageID,') };
+      }
+      const service = /(Effect.fn\("Session\.revert\.stage"\)[\s\S]+?files: input\.files,)/;
+      if (service.test(code)) {
+        rewritten.add('service');
+        return { loader: 'js', contents: code.replace(service, '$1 expectedMessageID: input.expectedMessageID,') };
+      }
+      const projector = /(case \w+\.RevertEvent\.(?:Staged|Cleared)\.type:)\s*repl\.forget\(event.data.sessionID\);\s*return setSession\(db, event.data.sessionID, (\{ revert: (?:event.data.revert|null), time_updated: event.created \})\);/g;
+      if (code.includes('.RevertEvent.Staged.type:')) {
+        const table = /return db.update\((\w+)\).set\(values\).where\(eq\(\1.id, sessionID\)\)/.exec(code)?.[1];
+        if (!table || [...code.matchAll(projector)].length !== 2) throw new Error('Cannot guard the conversation revert projection');
+        rewritten.add('projector');
+        return { loader: 'js', contents: code.replace(projector, (_original, label, update) => `${label}
+      return Effect.gen(function* () {
+        const expected = event.metadata?.openchamberConversationRevert;
+        if (expected !== undefined) {
+          const row = yield* db.select({ revert: ${table}.revert }).from(${table}).where(eq(${table}.id, event.data.sessionID)).get().pipe(Effect.orDie);
+          const current = row?.revert;
+          const allowed = expected === null
+            ? row && !(current?.snapshot && current.files?.length)
+            : current?.partID === ${JSON.stringify(CONVERSATION_REVERT_MARKER)} && current.messageID === expected;
+          if (!allowed) {
+            if (current?.snapshot && current.files?.length) return yield* Effect.die(${STAGED_FILE_REVERT_DEFECT});
+            return yield* Effect.die(new Error("The staged rewind changed"));
+          }
+        }
+        repl.forget(event.data.sessionID);
+        yield* setSession(db, event.data.sessionID, ${update});
+      });`) };
+      }
+      if (!code.includes('Effect.fn("SessionRevert.stage")')) return undefined;
+      const planFiles = 'const revertFiles = input.files !== false;';
+      const stage = /const snapshot = yield\* \w+;\s*const original = revertFiles \? input\.session\.revert\?\.snapshot[\s\S]+?yield\* bus\.publish\((\w+\.RevertEvent)\.Staged,/;
+      if (!code.includes(planFiles) || !stage.test(code)) throw new Error('Cannot find the OpenCode revert snapshot restore');
+      // Validate the boundary without planning file changes. Even files:false restores a prior snapshot in 2.6.3.
+      const planned = code.replace(planFiles, `const conversationOnly = input.files === "preserve" || input.files === "clear-conversation";
+    const revertFiles = !conversationOnly && input.files !== false;`);
+      rewritten.add('stage');
+      return { loader: 'js', contents: planned.replace(stage, (original, event) => `
+    if (conversationOnly) {
+      const clear = input.files === "clear-conversation";
+      const revert = { messageID: input.messageID, partID: ${JSON.stringify(CONVERSATION_REVERT_MARKER)}, files: [] };
+      const options = { metadata: { openchamberConversationRevert: clear ? input.messageID : (input.expectedMessageID ?? null) } };
+      if (clear) yield* bus.publish(${event}.Cleared, { sessionID: input.session.id }, options);
+      else yield* bus.publish(${event}.Staged, { sessionID: input.session.id, revert }, options);
+      return revert;
+    }
+    ${original}`) };
+    });
+  },
+});
+
+const GENERATE_SERVICES_ANCHOR = 'const services = locations.get(Location.Ref.make({ directory: AbsolutePath.make(global.config) }));';
+const GENERATE_TEXT_ANCHOR = 'Effect.fn("server.generate.text")';
+const GENERATE_HANDLERS_RETURN_ANCHOR = 'return handlers.handle("generate.text", text)';
+
+const generateLocationPlugin = (rewritten) => ({
+  name: 'opencode-generate-location',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]@opencode[/\\]server[/\\]dist[/\\]chunks[/\\][^/\\]+\.js$/ }, async (args) => {
+      const code = await Bun.file(args.path).text();
+      if (!code.includes(GENERATE_SERVICES_ANCHOR) || !code.includes(GENERATE_TEXT_ANCHOR)) return undefined;
+      const start = code.indexOf(GENERATE_SERVICES_ANCHOR);
+      const end = code.indexOf(GENERATE_HANDLERS_RETURN_ANCHOR, start);
+      if (end === -1) throw new Error('Cannot find GenerateHandler return statement');
+      const body = code.slice(start + GENERATE_SERVICES_ANCHOR.length, end);
+      if (!body.includes('Effect.provide(services)')) {
+        throw new Error('Cannot find Effect.provide(services) inside GenerateHandler');
+      }
+      const locationHelper = `${GENERATE_SERVICES_ANCHOR}
+  const __ocProvideGenerateLocation = (effect) => Effect.gen(function* () {
+    const req = yield* __ocGenerateHttpServerRequest.HttpServerRequest;
+    const queryDir = new URL(req.url, "http://localhost").searchParams.get("location[directory]");
+    const rawHeader = req.headers["x-opencode-directory"];
+    let headerDir = "";
+    if (typeof rawHeader === "string" && rawHeader) {
+      try { headerDir = decodeURIComponent(rawHeader); } catch { headerDir = rawHeader; }
+    }
+    const dir = (queryDir || headerDir).trim();
+    const target = dir ? locations.get(Location.Ref.make({ directory: AbsolutePath.make(dir) })) : services;
+    return yield* effect.pipe(Effect.provide(target));
+  });`;
+      rewritten.add(args.path);
+      return {
+        loader: 'js',
+        contents: `import { HttpServerRequest as __ocGenerateHttpServerRequest } from "effect/http";\n${code.slice(0, start)}${locationHelper}${body.replaceAll('Effect.provide(services)', '__ocProvideGenerateLocation')}${code.slice(end)}`,
+      };
+    });
+  },
+});
+
+
+const PLUGIN_OPTIONS_REVISION_EXPR = 'JSON.stringify([operation, server ? server.version : installed?.revision])';
+const PLUGIN_OPTIONS_REVISION_ANCHOR = `const revision = ${PLUGIN_OPTIONS_REVISION_EXPR};`;
+const PLUGIN_OPTIONS_EFFECT_ANCHOR = 'effect: (host) => plugin.effect({ ...host, options: operation.options })';
+
+const pluginOptionsPlugin = (rewritten, pluginSecretsEntry) => ({
+  name: 'opencode-plugin-options',
+  setup(build) {
+    build.onResolve({ filter: /^openchamber:plugin-secrets$/ }, () => ({ path: pluginSecretsEntry }));
+    build.onLoad({ filter: /[/\\]@opencode[/\\]core[/\\]dist[/\\]chunks[/\\][^/\\]+\.js$/ }, async (args) => {
+      const code = await Bun.file(args.path).text();
+      if (!code.includes(PLUGIN_OPTIONS_REVISION_ANCHOR) || !code.includes(PLUGIN_OPTIONS_EFFECT_ANCHOR)) return undefined;
+      const resolved = `const __ocPluginOptionsResolved = yield* Effect.promise(() => __ocResolvePluginOptions(operation.target, operation.options));\n  const __ocPluginOptions = __ocPluginOptionsResolved && __ocPluginOptionsResolved.options !== undefined ? __ocPluginOptionsResolved.options : operation.options;\n  const revision = __ocPluginOptionsResolved && __ocPluginOptionsResolved.revision !== undefined ? JSON.stringify([operation, server ? server.version : installed?.revision, __ocPluginOptionsResolved.revision]) : ${PLUGIN_OPTIONS_REVISION_EXPR};`;
+      const next = `import { resolveOpenChamberPluginOptions as __ocResolvePluginOptions } from "openchamber:plugin-secrets";\n${code}`
+        .replace(PLUGIN_OPTIONS_REVISION_ANCHOR, resolved)
+        .replace(PLUGIN_OPTIONS_EFFECT_ANCHOR, 'effect: (host) => plugin.effect({ ...host, options: __ocPluginOptions })');
+      if (next === code) throw new Error('Failed to rewrite OpenCode plugin option resolution');
+      rewritten.add(args.path);
+      return { loader: 'js', contents: next };
+    });
+  },
+});
+
+const CLIENT_TLS_AGENT = 'new Agent({ connect: {';
+
+const clientTlsHttp1Plugin = (rewritten) => ({
+  name: 'opencode-client-tls-http1',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]@opencode[/\\]core[/\\]dist[/\\]effect[/\\]client-tls[/\\]client-tls\.node\.js$/ }, async (args) => {
+      const code = await Bun.file(args.path).text();
+      if (!code.includes(CLIENT_TLS_AGENT)) return undefined;
+      rewritten.add(args.path);
+      return { loader: 'js', contents: code.replace(CLIENT_TLS_AGENT, 'new Agent({ allowH2: false, connect: {') };
+    });
+  },
+});
+
+// external: #7966 OpenCode's patches/pacote@21.5.1.patch does not reach npm installs of @opencode/core
+const PACOTE_GIT_FALLBACK = 'if (er.constructor.name.match(/^Http/)) {';
+
+const pacoteGitFallbackPlugin = (rewritten) => ({
+  name: 'opencode-pacote-git-fallback',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]pacote[/\\]lib[/\\]git\.js$/ }, async (args) => {
+      const code = await Bun.file(args.path).text();
+      if (!code.includes(PACOTE_GIT_FALLBACK)) return undefined;
+      rewritten.add(args.path);
+      return {
+        loader: 'js',
+        contents: code.replace(
+          PACOTE_GIT_FALLBACK,
+          "if ((typeof er.statusCode === 'number' && er.statusCode >= 400) || /^TAR_/.test(er.code)) {",
+        ),
+      };
+    });
+  },
+});
+
+const workerUrlPlugin = (rewritten) => ({
+  name: 'opencode-worker-urls',
+  setup(build) {
+    build.onLoad({ filter: /[/\\]@opencode[/\\]core[/\\]dist[/\\].+\.js$/ }, async (args) => {
+      const code = await Bun.file(args.path).text();
+      let next = code;
+      if (next.includes('"./photon-worker.js"')) {
+        next = next.replaceAll('"./photon-worker.js"', '"./photon-worker.mjs"');
+        rewritten.add('photon-worker');
+      }
+      if (next.includes('"./claude-folder-worker.js"')) {
+        next = next.replaceAll('"./claude-folder-worker.js"', '"./claude-folder-worker.mjs"');
+        rewritten.add('claude-folder-worker');
+      }
+      if (next === code) return undefined;
+      return { loader: 'js', contents: next };
+    });
+  },
+});
+
+const v1MigrationPlugin = (coreDir) => ({
+  name: 'opencode-v1-migration',
+  setup(build) {
+    const migration = path.join(coreDir, 'dist', 'database', 'v1-migration.bun.js');
+    if (!fs.existsSync(migration)) throw new Error(`@opencode/core no longer ships its 1.x session import: ${migration}`);
+    build.onResolve({ filter: /^#v1-migration$/ }, () => ({ path: migration }));
+    build.onResolve({ filter: /^bun:sqlite$/ }, () => ({ path: path.join(webRoot, 'opencode-server', 'bun-sqlite.mjs') }));
+    build.onLoad({ filter: /[/\\]database[/\\]v1-migration\.bun\.js$/ }, async (args) => {
+      const code = await Bun.file(args.path).text();
+      const contents = code.replaceAll('new Bun.CryptoHasher("sha256")', 'createHash("sha256")');
+      if (contents === code || /\bBun\./.test(contents)) throw new Error('Failed to rewrite the 1.x session import for Node');
+      return { loader: 'js', contents: `import { createHash } from "node:crypto"\n${contents}` };
     });
   },
 });
@@ -120,7 +389,7 @@ ${code.slice(start)}`,
       const code = await Bun.file(args.path).text();
       const original = "const path = require('path').join(__dirname, 'photon_rs_bg.wasm');";
       if (!code.includes(original)) throw new Error('Failed to rewrite the photon wasm loader');
-      return { loader: 'js', contents: code.replace(original, 'const path = globalThis.__OPENCODE_PHOTON_WASM_PATH || require(\'path\').join(__dirname, \'photon_rs_bg.wasm\');') };
+      return { loader: 'js', contents: code.replace(original, 'const path = globalThis.__OPENCODE_PHOTON_WASM_PATH || process.env.OPENCODE_PHOTON_WASM_PATH || require(\'path\').join(__dirname, \'photon_rs_bg.wasm\');') };
     });
     build.onLoad({ filter: /[/\\]turndown[/\\]lib[/\\]turndown\.es\.js$/ }, async (args) => {
       const code = await Bun.file(args.path).text();
@@ -156,6 +425,13 @@ export const bundleOpenCodeServer = async ({
   const claudeAgentSdkEntry = path.join(claudeAgentSdkDir, readManifest(claudeAgentSdkDir).exports['.'].default);
 
   const headWatches = new Set();
+  const mcpPoolCwds = new Set();
+  const generateLocations = new Set();
+  const preserveRevertFiles = new Set();
+  const workerUrls = new Set();
+  const clientTlsAgents = new Set();
+  const rewrittenPluginOptions = new Set();
+  const pacoteGitFallbacks = new Set();
   const result = await Bun.build({
     entrypoints: [entry],
     outdir: outputDir,
@@ -170,13 +446,64 @@ export const bundleOpenCodeServer = async ({
       __OPENCODE_SERVER_VERSION__: JSON.stringify(serverVersion),
       'process.env.WS_NO_BUFFER_UTIL': JSON.stringify('1'),
     },
-    plugins: [claudeAgentSdkPlugin(claudeAgentSdkEntry), headWatchPlugin(headWatches), nativeLoaderPlugin],
+    plugins: [
+      claudeAgentSdkPlugin(claudeAgentSdkEntry),
+      headWatchPlugin(headWatches),
+      mcpPoolCwdPlugin(mcpPoolCwds),
+      generateLocationPlugin(generateLocations),
+      pluginOptionsPlugin(rewrittenPluginOptions, path.join(webRoot, 'opencode-server', 'plugin-secrets.mjs')),
+      preserveRevertFilesPlugin(preserveRevertFiles),
+      workerUrlPlugin(workerUrls),
+      clientTlsHttp1Plugin(clientTlsAgents),
+      pacoteGitFallbackPlugin(pacoteGitFallbacks),
+      v1MigrationPlugin(coreDir),
+      nativeLoaderPlugin,
+    ],
   });
   if (!result.success) {
     for (const message of result.logs) console.error(message);
     throw new Error('Bundling the OpenCode server failed');
   }
   if (headWatches.size === 0) throw new Error('Failed to rewrite the HEAD watch');
+  if (preserveRevertFiles.size !== 6) throw new Error('Failed to bundle conversation-only revert staging');
+  if (generateLocations.size === 0) throw new Error('Failed to rewrite GenerateHandler location resolution');
+  if (clientTlsAgents.size === 0) throw new Error('Failed to keep the client-certificate agent on HTTP/1.1');
+  if (rewrittenPluginOptions.size === 0) throw new Error('Failed to rewrite OpenCode plugin option resolution');
+  if (pacoteGitFallbacks.size === 0) throw new Error("Failed to rewrite pacote's git clone fallback");
+  for (const part of ['defaults', 'shared-directory', 'pool-key']) {
+    if (!mcpPoolCwds.has(part)) throw new Error(`Failed to rewrite MCP pooling ${part}`);
+  }
+  if (!workerUrls.has('photon-worker') || !workerUrls.has('claude-folder-worker')) {
+    throw new Error(`Failed to rewrite OpenCode worker URLs (found: ${[...workerUrls].join(', ') || 'none'})`);
+  }
+
+  const workerEntries = [
+    path.join(coreDir, 'dist', 'image', 'photon-worker.js'),
+    path.join(coreDir, 'dist', 'plugin', 'provider', 'claude-agent', 'claude', 'claude-folder-worker.js'),
+  ];
+  for (const workerEntry of workerEntries) {
+    if (!fs.existsSync(workerEntry)) throw new Error(`Missing OpenCode worker entrypoint: ${workerEntry}`);
+  }
+  const workerResult = await Bun.build({
+    entrypoints: workerEntries,
+    outdir: path.join(outputDir, 'chunks'),
+    target: 'node',
+    format: 'esm',
+    splitting: false,
+    minify: true,
+    sourcemap: 'none',
+    naming: { entry: '[name].mjs' },
+    conditions: ['node'],
+    define: {
+      __OPENCODE_SERVER_VERSION__: JSON.stringify(serverVersion),
+      'process.env.WS_NO_BUFFER_UTIL': JSON.stringify('1'),
+    },
+    plugins: [claudeAgentSdkPlugin(claudeAgentSdkEntry), workerUrlPlugin(new Set()), nativeLoaderPlugin],
+  });
+  if (!workerResult.success) {
+    for (const message of workerResult.logs) console.error(message);
+    throw new Error('Bundling the OpenCode worker threads failed');
+  }
 
   const photonDir = packageDir('@silvia-odwyer/photon-node', coreDir);
   copy(path.join(photonDir, 'photon_rs_bg.wasm'), path.join(assetsDir, 'photon_rs_bg.wasm'));

@@ -36,6 +36,15 @@ describe('filterPersistableSettingsChanges', () => {
       assert.deepEqual(filterPersistableSettingsChanges({ sidebarShowArchiveButton }), { sidebarShowArchiveButton });
     }
   });
+
+  test('persists the attachment mode without accepting the old checkbox keys', () => {
+    assert.deepEqual(filterPersistableSettingsChanges({
+      attachmentSaveMode: 'pasted-images',
+      savePastedImagesAsFiles: true,
+      saveAllAttachmentsAsFiles: false,
+    }), { attachmentSaveMode: 'pasted-images' });
+  });
+
   test('accepts archived-only retention in the shared instance settings', () => {
     assert.equal(SETTINGS_REGISTRY_FIELDS.sessionRetentionOnlyArchived.scope, 'instance');
     for (const sessionRetentionOnlyArchived of [true, false]) {

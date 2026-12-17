@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { DISPATCH_GUIDANCE, KNOWLEDGE_ENTRY_KEYS, RENDER_PAGE_GUIDANCE, REPLY_COMMAND_GUIDANCE, SECRET_REQUEST_GUIDANCE, SESSION_LINK_GUIDANCE, WAKE_REPLY_GUIDANCE, WORK_NAME_GUIDANCE, WORKFLOW_GUIDANCE, PROJECT_ACTIONS_GUIDANCE, buildKnowledgeEntries, createSessionKnowledgeRuntime, directToolsGuidance } from './runtime.js';
-import { UI_BLOCKS_GUIDANCE } from './ui-blocks-guidance.js';
+import { DISPATCH_GUIDANCE, KNOWLEDGE_ENTRY_KEYS, LEAD_ASKING_GUIDANCE, RENDER_PAGE_GUIDANCE, REPLY_COMMAND_GUIDANCE, SECRET_REQUEST_GUIDANCE, SESSION_LINK_GUIDANCE, WAIT_GUIDANCE, WAKE_REPLY_GUIDANCE, WORK_NAME_GUIDANCE, WORKFLOW_GUIDANCE, PROJECT_ACTIONS_GUIDANCE, MACHINES_GUIDANCE, WORKFLOW_MACHINES_GUIDANCE, buildKnowledgeEntries, createSessionKnowledgeRuntime, directToolsGuidance } from './runtime.js';
+import { UI_BLOCKS_ASKING_GUIDANCE, UI_BLOCKS_GUIDANCE } from './ui-blocks-guidance.js';
+import { createManagedSessionKnowledgeRuntime } from './managed-runtime.js';
 
 const DIRECTORY = '/work/project';
 const PROJECT_ID = 'path_project';
@@ -39,8 +40,8 @@ const createRuntime = (overrides = {}) => {
   },
   };
   for (const key of [
-    'readSessionMetadata', 'persistSessionMetadata', 'isAgentMemoryEnabled', 'isToolHost', 'isMemoryToolAvailable', 'isSessionLinkingAvailable',
-    'isPageRenderingAvailable', 'isSecretRequestAvailable', 'isWorkflowAvailable', 'readCheckoutBranch', 'readPlaceholderBranch', 'instructionEntries', 'isWorkNamingAvailable', 'hasProjectActions',
+    'readSessionMetadata', 'persistSessionMetadata', 'isAgentMemoryEnabled', 'isToolHost', 'readAgentRules', 'isMemoryToolAvailable', 'isSessionLinkingAvailable',
+    'isPageRenderingAvailable', 'isSecretRequestAvailable', 'isWorkflowAvailable', 'readCheckoutBranch', 'readPlaceholderBranch', 'instructionEntries', 'isWorkNamingAvailable', 'hasProjectActions', 'isMachineWorkAvailable',
   ]) {
     if (key in overrides) dependencies[key] = overrides[key];
   }
@@ -86,8 +87,35 @@ const createEntriesStub = ({ fail = new Set() } = {}) => {
   };
 };
 
+/** The part of OpenCode a sync reads an agent's rules from: the session, the loaded plugins and the agents by id. */
+const agentClient = (agents, session = {}) => ({
+  session: { get: async () => session },
+  plugin: { list: async () => ({ data: [{ id: 'openchamber' }] }) },
+  agent: {
+    get: async ({ agentID }) => {
+      if (!(agentID in agents)) throw new Error(`agent ${agentID} not found`);
+      return { data: { id: agentID, permissions: agents[agentID] } };
+    },
+    list: async () => ({ data: Object.entries(agents).map(([id, permissions]) => ({ id, permissions })) }),
+  },
+});
+
 const pinnedStore = () => createMetadataStub({
   ses_a: { openchamber: { project_context_pins: PINS } },
+});
+
+test('a machine session includes the selected hub copies on send and drops them on unpin', async () => {
+  const instructionEntries = createEntriesStub();
+  const runtime = createRuntime({ ...createMetadataStub(), instructionEntries });
+  await runtime.setPin('ses_a', DIRECTORY, 'note', 'hub:n1', true, { title: '', body: 'Hub note' });
+  await runtime.setPin('ses_a', DIRECTORY, 'plan', 'hub:p1', true, { title: 'Hub plan', body: 'Only on the hub' });
+  await runtime.sync('ses_a', DIRECTORY);
+  expect(instructionEntries.held.get(PINNED)).toContain('Hub note');
+  expect(instructionEntries.held.get(PINNED)).toContain('Only on the hub');
+  expect(instructionEntries.held.get(PINNED)).not.toContain('Pinned note body.');
+  await runtime.setPin('ses_a', DIRECTORY, 'plan', 'hub:p1', false);
+  await runtime.sync('ses_a', DIRECTORY);
+  expect(instructionEntries.held.get(PINNED)).not.toContain('Only on the hub');
 });
 
 describe('writing the knowledge into a session', () => {
@@ -209,7 +237,9 @@ describe('when to link', () => {
     });
     const entries = await entriesFor(runtime, NO_PINS);
 
-    expect(entries[GUIDANCE]).toBe(`${SESSION_LINK_GUIDANCE}\n\n${DISPATCH_GUIDANCE}\n\n${WAKE_REPLY_GUIDANCE}`);
+    expect(entries[GUIDANCE]).toBe(`${SESSION_LINK_GUIDANCE}\n\n${WAIT_GUIDANCE}\n\n${DISPATCH_GUIDANCE}\n\n${WAKE_REPLY_GUIDANCE}`);
+    expect(entries[GUIDANCE]).toContain('A background subagent or an ownWork session that reports back wakes you with its result.');
+    expect(entries[GUIDANCE]).toContain('Use wait.start only for pending work that will not wake you itself.');
     expect(entries[PINNED]).toBe('');
     expect(entries[MEMORY]).toBe('');
   });
@@ -223,6 +253,8 @@ describe('when to link', () => {
       expect(guidance).toContain('openchamber directly');
     }
     expect(DISPATCH_GUIDANCE).toContain('session.send');
+    expect(DISPATCH_GUIDANCE).toMatch(/only from session\.create with ownWork: true/);
+    expect(DISPATCH_GUIDANCE).toMatch(/session\.send or session\.fork, pass returnResult: true with the prompt/);
     expect(DISPATCH_GUIDANCE).toContain('subagent tool');
   });
 
@@ -250,6 +282,132 @@ describe('when to link', () => {
       const entries = await entriesFor(createRuntime({ isSessionLinkingAvailable }));
       expect(entries[GUIDANCE]).toBe('');
     }
+  });
+});
+
+describe('which tools the answering agent may use', () => {
+  const allow = { action: '*', resource: '*', effect: 'allow' };
+  const deny = (action, resource = '*') => ({ action, resource, effect: 'deny' });
+  const everyToolOn = {
+    isSessionLinkingAvailable: async () => true,
+    isPageRenderingAvailable: async () => true,
+    isSecretRequestAvailable: async () => true,
+    isWorkflowAvailable: async () => true,
+    hasProjectActions: async () => true,
+    readCheckoutBranch: async () => 'main',
+  };
+  const toldWith = async (rules) => {
+    const instructionEntries = createEntriesStub();
+    await createRuntime({ ...createMetadataStub(), ...everyToolOn, instructionEntries, readAgentRules: async () => rules }).sync('ses_a', DIRECTORY);
+    return instructionEntries.held;
+  };
+  const everything = [SESSION_LINK_GUIDANCE, WAIT_GUIDANCE, DISPATCH_GUIDANCE, UI_BLOCKS_GUIDANCE, RENDER_PAGE_GUIDANCE, REPLY_COMMAND_GUIDANCE, SECRET_REQUEST_GUIDANCE, WORKFLOW_GUIDANCE, PROJECT_ACTIONS_GUIDANCE];
+
+  test('an agent that denies a tool hears nothing about it and everything about the rest', async () => {
+    const cases = [
+      ['openchamber_render', [UI_BLOCKS_GUIDANCE, RENDER_PAGE_GUIDANCE, REPLY_COMMAND_GUIDANCE]],
+      ['openchamber_secret', [SECRET_REQUEST_GUIDANCE]],
+      ['openchamber_workflow', [WORKFLOW_GUIDANCE]],
+      ['openchamber_actions', [PROJECT_ACTIONS_GUIDANCE]],
+      ['openchamber', [SESSION_LINK_GUIDANCE, WAIT_GUIDANCE, DISPATCH_GUIDANCE, WAKE_REPLY_GUIDANCE]],
+    ];
+    for (const [tool, untold] of cases) {
+      const held = await toldWith([allow, deny(tool)]);
+      for (const text of everything) {
+        if (untold.includes(text)) expect(held.get(GUIDANCE)).not.toContain(text);
+        else expect(held.get(GUIDANCE)).toContain(text);
+      }
+      if (tool.includes('_')) expect(held.get(GUIDANCE)).not.toContain(tool);
+    }
+    expect((await toldWith([allow, deny('openchamber')])).has(CHECKOUT)).toBe(false);
+    expect((await toldWith([allow, deny('openchamber_memory')])).has(MEMORY)).toBe(false);
+    expect((await toldWith([allow, deny('openchamber_render')])).get(MEMORY)).toContain('Uses bun');
+  });
+
+  test('follows the rules the way OpenCode offers tools: the last match wins, and a partial deny still offers the tool', async () => {
+    const onlyRender = await toldWith([deny('*'), { action: 'openchamber_render', resource: '*', effect: 'ask' }]);
+    expect(onlyRender.get(GUIDANCE)).toContain(RENDER_PAGE_GUIDANCE);
+    expect(onlyRender.get(GUIDANCE)).not.toContain(SECRET_REQUEST_GUIDANCE);
+    expect(onlyRender.get(GUIDANCE)).not.toContain(SESSION_LINK_GUIDANCE);
+
+    const noneOfOurs = await toldWith([allow, deny('openchamber*')]);
+    expect(noneOfOurs.has(GUIDANCE)).toBe(false);
+
+    const partly = await toldWith([allow, deny('openchamber_secret', 'prod-*')]);
+    expect(partly.get(GUIDANCE)).toContain(SECRET_REQUEST_GUIDANCE);
+
+    const sessionRuleLast = await toldWith([deny('openchamber_secret'), { action: 'openchamber_secret', resource: '*', effect: 'allow' }]);
+    expect(sessionRuleLast.get(GUIDANCE)).toContain(SECRET_REQUEST_GUIDANCE);
+  });
+
+  test('rules that cannot be read keep what the session was told', async () => {
+    const instructionEntries = createEntriesStub();
+    await createRuntime({ ...pinnedStore(), ...everyToolOn, instructionEntries }).sync('ses_a', DIRECTORY);
+    const told = new Map(instructionEntries.held);
+
+    for (const readAgentRules of [async () => null, async () => { throw new Error('OpenCode unreachable'); }]) {
+      instructionEntries.calls.length = 0;
+      await createRuntime({ ...pinnedStore(), ...everyToolOn, instructionEntries, readAgentRules }).sync('ses_a', DIRECTORY);
+      for (const key of [GUIDANCE, MEMORY, CHECKOUT]) {
+        expect(instructionEntries.calls.some((call) => call[3] === key)).toBe(false);
+        expect(instructionEntries.held.get(key)).toBe(told.get(key));
+      }
+      expect(instructionEntries.calls).toContainEqual(['put', 'ses_a', DIRECTORY, PINNED]);
+    }
+  });
+
+  describe('whose rules', () => {
+    const agents = { build: [allow], quiet: [allow, deny('openchamber_render')], plan: [allow, deny('edit')] };
+    const syncWith = async (session, nextAgent) => {
+      const issued = new Map();
+      const runtime = createManagedSessionKnowledgeRuntime({
+        isManagedOpenCode: () => true, readExternalBridgeToken: () => null,
+        readSettings: async () => ({}), isAgentMemoryEnabled: async () => false,
+        isWorkflowToolEnabled: async () => false, hasProjectActions: async () => false,
+        listWorktrees: async () => [], resolveProjectId: async () => null,
+        openCodeSessionClient: () => ({ ...agentClient(agents, session), experimental: { session: { instructions: { entry: {
+          put: async ({ key, value }) => issued.set(key, value),
+          remove: async ({ key }) => issued.delete(key),
+        } } } } }),
+      });
+      expect(await runtime.sync('ses_a', DIRECTORY, undefined, nextAgent)).toBe(true);
+      return issued.get(GUIDANCE);
+    };
+
+    test('the agent the session runs on, or OpenCode\'s default for a session without one', async () => {
+      expect(await syncWith({ agent: 'quiet' })).not.toContain('openchamber_render');
+      expect(await syncWith({ agent: 'build' })).toContain(RENDER_PAGE_GUIDANCE);
+      expect(await syncWith({})).toContain(RENDER_PAGE_GUIDANCE);
+    });
+
+    test('the agent the session is about to switch to', async () => {
+      expect(await syncWith({ agent: 'build' }, 'quiet')).not.toContain('openchamber_render');
+      expect(await syncWith({ agent: 'quiet' }, 'build')).toContain(RENDER_PAGE_GUIDANCE);
+    });
+
+    test('the session\'s own rules come after the agent\'s', async () => {
+      expect(await syncWith({ agent: 'build', permissions: [deny('openchamber_render')] })).not.toContain('openchamber_render');
+    });
+
+    test('two agents with the same tools are told the same text, so a switch between them announces nothing', async () => {
+      expect(await syncWith({ agent: 'plan' })).toBe(await syncWith({ agent: 'build' }));
+    });
+
+    test('an agent OpenCode does not know keeps what the session was told', async () => {
+      const calls = [];
+      const runtime = createManagedSessionKnowledgeRuntime({
+        isManagedOpenCode: () => true, readExternalBridgeToken: () => null,
+        readSettings: async () => ({}), isAgentMemoryEnabled: async () => false,
+        isWorkflowToolEnabled: async () => false, hasProjectActions: async () => false,
+        listWorktrees: async () => [], resolveProjectId: async () => null,
+        openCodeSessionClient: () => ({ ...agentClient(agents, { agent: 'gone' }), experimental: { session: { instructions: { entry: {
+          put: async ({ key }) => calls.push(key),
+          remove: async ({ key }) => calls.push(key),
+        } } } } }),
+      });
+      await runtime.sync('ses_a', DIRECTORY);
+      expect(calls).not.toContain(GUIDANCE);
+    });
   });
 });
 
@@ -303,6 +461,29 @@ describe('when to offer a workflow', () => {
 
     const without = await entriesFor(createRuntime({ ...bare, isWorkflowAvailable: async () => { throw new Error('settings unreadable'); } }), NO_PINS);
     expect(without[GUIDANCE]).toBe('');
+  });
+});
+
+describe('other machines', () => {
+  const bare = {
+    isMemoryToolAvailable: async () => false,
+    projectContextRuntime: { readContext: async () => ({ notes: [], todos: [], plans: [] }) },
+  };
+
+  test('are explained only while a machine lets agents use it, for the tools the agent has', async () => {
+    const both = { ...bare, isSessionLinkingAvailable: async () => true, isWorkflowAvailable: async () => true };
+    const open = await entriesFor(createRuntime({ ...both, isMachineWorkAvailable: async () => true }), NO_PINS);
+    expect(open[GUIDANCE]).toContain(MACHINES_GUIDANCE);
+    expect(open[GUIDANCE]).toContain(WORKFLOW_MACHINES_GUIDANCE);
+
+    const workflowsOnly = await entriesFor(createRuntime({ ...bare, isWorkflowAvailable: async () => true, isMachineWorkAvailable: async () => true }), NO_PINS);
+    expect(workflowsOnly[GUIDANCE]).not.toContain(MACHINES_GUIDANCE);
+    expect(workflowsOnly[GUIDANCE]).toContain(WORKFLOW_MACHINES_GUIDANCE);
+
+    for (const isMachineWorkAvailable of [async () => false, async () => { throw new Error('registry unreadable'); }]) {
+      const closed = await entriesFor(createRuntime({ ...both, isMachineWorkAvailable }), NO_PINS);
+      expect(closed[GUIDANCE]).not.toMatch(/machines\.list|kind: ['"]node/);
+    }
   });
 });
 
@@ -551,6 +732,37 @@ describe('when a source will not load', () => {
     });
     expect((await entriesFor(runtime))[MEMORY]).toContain('Uses bun');
   });
+
+  for (const [source, outage] of [
+    ['session metadata', { readSessionMetadata: async () => { throw new Error('unreadable'); } }],
+    ['project context', { projectContextRuntime: { readContext: async () => { throw new Error('unreadable'); } } }],
+  ]) {
+    test(`pinned context the session holds survives ${source} that will not load`, async () => {
+      const instructionEntries = createEntriesStub();
+      const store = pinnedStore();
+      await createRuntime({ ...store, instructionEntries }).sync('ses_a', DIRECTORY);
+      const delivered = instructionEntries.held.get(PINNED);
+      expect(delivered).toContain('Pinned note body.');
+
+      await createRuntime({ ...store, instructionEntries, ...outage }).sync('ses_a', DIRECTORY);
+      expect(instructionEntries.held.get(PINNED)).toBe(delivered);
+    });
+  }
+
+  test('an unpin still clears the pinned entry while the project context will not load', async () => {
+    const instructionEntries = createEntriesStub();
+    const store = pinnedStore();
+    await createRuntime({ ...store, instructionEntries }).sync('ses_a', DIRECTORY);
+    const broken = createRuntime({
+      ...store,
+      instructionEntries,
+      projectContextRuntime: { readContext: async () => { throw new Error('unreadable'); } },
+    });
+    await broken.setPin('ses_a', DIRECTORY, 'note', 'n1', false);
+    await broken.setPin('ses_a', DIRECTORY, 'plan', 'p1', false);
+    await broken.sync('ses_a', DIRECTORY);
+    expect(instructionEntries.held.has(PINNED)).toBe(false);
+  });
 });
 
 describe('the memory switch', () => {
@@ -655,6 +867,8 @@ describe('lead', () => {
     expect(lead[KNOWLEDGE_ENTRY_KEYS.lead]).toContain('You are a lead');
     const leadGuidance = buildKnowledgeEntries({ ...base, linking: true, workflows: true, lead: { brief: null } })[KNOWLEDGE_ENTRY_KEYS.guidance];
     const plainGuidance = buildKnowledgeEntries({ ...base, linking: true, workflows: true, lead: null })[KNOWLEDGE_ENTRY_KEYS.guidance];
+    expect(leadGuidance).toContain(WAIT_GUIDANCE);
+    expect(plainGuidance).toContain(WAIT_GUIDANCE);
     for (const general of [DISPATCH_GUIDANCE, WAKE_REPLY_GUIDANCE, WORKFLOW_GUIDANCE]) {
       expect(leadGuidance).not.toContain(general);
       expect(plainGuidance).toContain(general);
@@ -666,6 +880,18 @@ describe('lead', () => {
       expect(entries[KNOWLEDGE_ENTRY_KEYS.lead]).toBe('');
       expect(entries[KNOWLEDGE_ENTRY_KEYS.leadBrief]).toBe('');
     }
+  });
+
+  test('gives a lead one way to ask and everyone else the general forms', () => {
+    const guidanceFor = (lead) => buildKnowledgeEntries({ ...base, linking: true, rendering: true, lead })[KNOWLEDGE_ENTRY_KEYS.guidance];
+    const lead = guidanceFor({ brief: null });
+    expect(lead).toContain(LEAD_ASKING_GUIDANCE);
+    expect(lead).not.toContain(UI_BLOCKS_ASKING_GUIDANCE);
+    expect(lead).not.toContain('awaitAnswer');
+    const plain = guidanceFor(null);
+    expect(plain).toContain(UI_BLOCKS_GUIDANCE);
+    expect(plain).toContain(RENDER_PAGE_GUIDANCE);
+    expect(plain).not.toContain(LEAD_ASKING_GUIDANCE);
   });
 
   test('leaves the lead entries as they are when the session or its brief cannot be read', () => {

@@ -5,6 +5,7 @@ import { isAutoModel } from '@/lib/routing/autoModel';
 import {
   findAnsweringModelKey,
   limitsForAnsweringModel,
+  resolveContextLimits,
   type ContextWindowLimits,
 } from '@/lib/routing/contextWindowLimits';
 import { useConfigStore } from '@/stores/useConfigStore';
@@ -46,8 +47,13 @@ export const useContextWindowLimits = (sessionId: string | null, directory?: str
   );
 
   return React.useMemo(() => {
+    // Copilot Auto names a routing alias, not the window that supplied the fill.
+    const activeModelKey = recordModelSwitched ? sessionModelKey : selectedModelKey ?? sessionModelKey;
+    if (activeModelKey === 'github-copilot/auto') {
+      return resolveContextLimits({ answeringModelKey, sessionModelKey: activeModelKey, providers });
+    }
     if (selectedModelKey) {
-      return limitsForAnsweringModel(recordModelSwitched ? sessionModelKey : selectedModelKey, providers);
+      return limitsForAnsweringModel(activeModelKey, providers);
     }
     const onRecord = limitsForAnsweringModel(sessionModelKey, providers);
     if (onRecord.context > 0) return onRecord;

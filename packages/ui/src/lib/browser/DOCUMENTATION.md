@@ -5,7 +5,7 @@
 This folder is the UI half of the in-app browser and of agent browser control. The server half, the transport from the agent's tool call to a client, lives in `packages/web/server/lib/browser-control`. The desktop driver that clicks, types and runs scripts in a page lives in `packages/electron/browser-panel-driver.mjs`; this folder decides what an action means and composes the driver steps.
 
 - `contract.ts` owns the vocabulary shared by every runtime: navigation status, annotation payloads and their guards. It validates payloads that come from a page we do not control.
-- `controlClient.ts` owns the client side of agent control: which mounted or sleeping tab serves a request, the claim that grants one client the right to act, and the panel's opener and closer registrations.
+- `controlClient.ts` owns the client side of agent control: which mounted or sleeping tab serves a request, the claim that grants one client the right to act, and the panel's opener and closer registrations. A tab ID is local to its directory. Snapshots identify a navigated tab by its current URL, even when its ID still contains the original address.
 - `pageDriver.ts` composes agent actions from driver steps. `pageActions.ts` holds the self-contained scripts those steps evaluate inside a page.
 - `annotationOverlay.ts`, `annotationSession.ts`, `annotationPrompt.ts`, `annotationScreenshot.ts`, `overlayTheme.ts` and `previewFrameHost.ts` own annotation: the overlay injected into a page, one session from overlay to screenshot, the prompt the agent reads, the image drawn on the capture, theme resolution for the overlay, and the parent half of the preview-frame bridge. `annotationScreenshotStore.ts` keeps each annotation's screenshot where every window of the app and a reload can read it; `hooks/useAnnotationScreenshots.ts` puts it into the composer that shows the draft.
 - `devServers.ts`, `announcedServers.ts`, `hiddenDevServers.ts`, `devServerWait.ts`, `devTunnel.ts` and `mobileDevTunnel.ts` own dev-server discovery, the wait for a server that is starting, and tunnelling a remote loopback server into a local origin.
@@ -22,6 +22,7 @@ This folder is the UI half of the in-app browser and of agent browser control. T
 - A snapshot's numbers belong to one document and one snapshot. A later snapshot of the same frame invalidates the earlier numbers, and a frame that navigates takes its numbers with it.
 - A JavaScript dialog holds the page until answered. An action that opens one returns it, and later actions refuse until `browser.dialog` answers it.
 - Every answer from the desktop driver and from a page script is parsed at the boundary before a caller reads it.
+- Typing carries the target frame and an isolated-world expression for the field to the desktop driver, including its clear and submit keys. The driver checks focus before each input. A shell that predates those arguments still inserts the text once.
 - Dictation in an annotation goes through the app's binding in the overlay's isolated world. The page can neither start a recording nor answer in the app's place, and the overlay has no microphone without that world.
 - Only a client holding the server's grant touches a page. A refusal and a failed claim are normal outcomes for the client that lost the race.
 - An action without `tabId` runs in the calling session's tab, or in the user's shown tab when it is in the session's project. Another session's tab is never chosen for it, and acting in a background tab does not switch the user to it.
@@ -234,6 +235,14 @@ They describe one run of one command. A stored copy is the kind of stale address
 
 Discovery lists everything listening on the machine, and most of it belongs to the OS or other apps. The folder a process runs in separates the user's dev servers from that noise, and the panel's own folder comes first. A server whose folder is unknown stays in, and so does one that announced itself.
 
+### Why the list is grouped by folder and not labelled per row
+
+The list shows each work folder as a caption with its servers under it (`groupDevServersByFolder`), in the order placement gives, and servers without a work folder last, captioned "Other" only when other groups exist. A caption names the folder the way the sidebar does, the project's label or the worktree's title, with the sidebar's folder or worktree icon: a bare folder name over the rows did not read as a project. A folder label on every row repeated the same name down the list and pushed the address into a different position on each row; grouped rows put the address in one column at the end.
+
+### Why a browser's port is listed only on request
+
+A browser started with a remote debugging port (the perf scripts' Chrome, a debugger session) listens on loopback from whatever folder launched it, often a worktree, and its port answers with a page ("Content shell remote debugging"). It is never a dev server, so a port whose process is a known browser is set aside behind "show hidden ports" unless it announced itself. The test is the command name, which `lsof` cuts at 15 characters, so it matches by prefix.
+
 ### Why a port that serves no web page is listed only on request
 
 Windows discovery (`netstat`) reports no folder, so the folder test above cannot separate anything there, and the list used to be every listening port. The server asks each port for its root page (`packages/web/server/lib/dev-servers`): one that answered with something else is set aside behind "show hidden ports", next to the ones started outside every project. A port that has not answered yet, or a server too old to ask, stays in the list, as does an announced server, so a slow first compile never hides the app being started. A page's title and favicon name the row, and the port stays beside them.
@@ -254,9 +263,13 @@ The tunnel's random local port would otherwise appear in the address bar and be 
 
 The shell's listeners belong to the previous endpoint. Their ports stay valid as keys but no longer reach the host the user has left.
 
-### Why `isRemoteWebLoopbackUrl` treats every isolated space as remote
+### Why `isRemoteWebLoopbackUrl` treats every isolated space and machine as remote
 
-A space's loopback is inside its container, on a local instance as on a remote one. Only the desktop or native-mobile tunnel reaches it. A hosted browser tab's `localhost` is its own machine.
+A space's loopback is inside its container and a machine's is on that machine, on a local instance as on a remote one. Only a tunnel reaches it. A hosted browser tab's `localhost` is its own machine.
+
+### Why a browser tab opens a machine's page only on the hub's own computer
+
+The desktop and the phone tunnel a machine's dev server under the upstream key `node:<id>`, through the hub, as they do a space's under `space:<id>` and a remote instance's under `host`; the key keeps each upstream's tunnel apart on the same port. A browser tab can bind no listener, so it asks the hub to bind one (`POST /api/openchamber/nodes/preview-listeners`) and frames the address it gets back, which works only where the hub's loopback is the browser's: when this window's server is on this computer (`tunnelsInThisBrowser`). Anywhere else the rows are greyed with "Opens in the desktop or phone app" (`isPreviewUnreachableFromHere`). When the window guessed wrong and the hub refuses the listener (`preview_not_local`, answered with the hub's name), the pane says the cause and names the hub to open the window on instead of a generic "could not be reached", and offers no retry, since a retry from this browser cannot succeed. The window then stops treating itself as the hub's computer until the runtime changes (`hubThatRefusedPreview`): a browser that reaches the hub through a forwarded loopback port looks local but is not, and asking again would only repeat the refusal. Other answers from the hub that cannot change on a retry (400, 404) also come without Retry; a machine out of reach or a failed request keeps it. Every message names the machine by its name. "Open in browser" follows the same rule (`opensPreviewOutsideTheApp`): a machine's tab opens outside the app only from the hub's own computer, a space's never. In a browser tab it waits until the frame shows the hub's listener, and then asks the hub again (`frameExternalUrl`), since the listener the frame used may have closed; it never opens the bare loopback address, which on the hub's computer is whatever runs there.
 
 ### Why only the Electron renderer can drive a page
 

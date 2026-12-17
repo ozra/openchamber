@@ -280,7 +280,7 @@ test('issue search on an enterprise instance reads results from that instance AP
 });
 
 describe('listChangeRequests filters', () => {
-  const makeListResources = () => {
+  const makeListResources = (network = null) => {
     const list = vi.fn(async () => ({ data: [], headers: {} }));
     const search = vi.fn(async () => ({ data: { total_count: 0, items: [] } }));
     const resources = createGitHubResources({
@@ -296,7 +296,7 @@ describe('listChangeRequests filters', () => {
         octokit: { rest: { pulls: { list, get: async () => ({ data: openPull }) }, search: { issuesAndPullRequests: search } } },
       }),
       resolveRepo: async () => ({ repo: { owner: 'acme', repo: 'app', host: 'github.com' } }),
-      resolveNetwork: async () => null,
+      resolveNetwork: async () => network,
       resolvePrStatus: async () => ({ repo: null }),
       readContributorProvenance: undefined,
       invalidateAccount: () => {},
@@ -321,15 +321,36 @@ describe('listChangeRequests filters', () => {
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ state: 'open' }));
   });
 
-  test('a closed or all board view reads the REST list, which answers those states', async () => {
+  test('an all view reads the REST list, which answers that state', async () => {
     const { resources, list, search } = makeListResources();
-    await read(resources, { state: 'closed' });
-    expect(search).not.toHaveBeenCalled();
-    expect(list).toHaveBeenCalledWith(expect.objectContaining({ state: 'closed', per_page: 50, page: 1 }));
-
     await read(resources, { state: 'all' });
     expect(search).not.toHaveBeenCalled();
-    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'all' }));
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'all', per_page: 50, page: 1 }));
+  });
+
+  test('a closed view reads the REST list and leaves merged pull requests to Merged, keeping its next page', async () => {
+    const { resources, list, search } = makeListResources();
+    const closed = { ...openPull, number: 41, state: 'closed', merged_at: null };
+    const merged = { ...openPull, number: 42, state: 'closed', merged_at: '2026-01-02T00:00:00Z' };
+    list.mockResolvedValueOnce({ data: [closed, merged], headers: { link: '<https://api.github.com/x?page=2>; rel="next"' } });
+    const result = await read(resources, { state: 'closed' });
+    expect(search).not.toHaveBeenCalled();
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ state: 'closed', per_page: 50, page: 1 }));
+    expect(result.items.map((item) => [item.number, item.state])).toEqual([[41, 'closed']]);
+    expect(result.hasMore).toBe(true);
+  });
+
+  test('a closed search leaves merged pull requests out unless the search text names a state', async () => {
+    const { resources, search } = makeListResources();
+    await read(resources, { state: 'closed', query: 'fix' });
+    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({
+      q: 'repo:acme/app is:pr is:closed sort:updated-desc fix is:unmerged',
+    }));
+
+    await read(resources, { state: 'closed', query: 'is:merged' });
+    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({
+      q: 'repo:acme/app is:pr sort:updated-desc is:merged',
+    }));
   });
 
   test('merged, labels, people and text still search, which is all the REST list cannot express', async () => {
@@ -343,15 +364,33 @@ describe('listChangeRequests filters', () => {
     expect(labelled.list).not.toHaveBeenCalled();
   });
 
+  test('a search offers no page past the 1,000 results GitHub search answers', async () => {
+    const { resources, search } = makeListResources();
+    const items = Array.from({ length: 50 }, (_, index) => ({ number: index + 1, repository_url: 'https://api.github.com/repos/acme/app' }));
+    search.mockResolvedValue({ data: { total_count: 5000, items } });
+    expect((await read(resources, { state: 'merged', page: 19 })).hasMore).toBe(true);
+    expect((await read(resources, { state: 'merged', page: 20 })).hasMore).toBe(false);
+  });
+
   test('a board page narrowed by state, people or labels searches instead', async () => {
     const { resources, list, search } = makeListResources();
     await read(resources, { state: 'closed', people: 'reviewRequested', labels: ['bug'] });
     expect(list).not.toHaveBeenCalled();
     expect(search).toHaveBeenCalledWith(expect.objectContaining({
-      q: 'repo:acme/app is:pr is:closed sort:updated-desc review-requested:@me label:"bug"',
+      q: 'repo:acme/app is:pr is:closed sort:updated-desc review-requested:@me label:"bug" is:unmerged',
       per_page: 50,
       page: 1,
     }));
+  });
+
+  test('a failed list of a repository renamed on GitHub fails the read even when its upstream answers', async () => {
+    const renamed = { owner: 'acme', repo: 'app-renamed', host: 'github.com', source: 'origin', renamedFrom: { owner: 'acme', repo: 'app' } };
+    const fork = makeListResources([renamed, { owner: 'upstream', repo: 'app', host: 'github.com', source: 'upstream' }]);
+    fork.list.mockImplementation(async ({ repo }) => {
+      if (repo === 'app-renamed') throw httpError(500, 'Server error');
+      return { data: [], headers: {} };
+    });
+    await expect(read(fork.resources)).rejects.toThrow('Server error');
   });
 });
 
@@ -669,5 +708,56 @@ describe('resolveChangeRequestSource classification', () => {
 
   test('a head in another repository is a contributor fork', async () => {
     expect(await resolveSource({ owner: 'someone', name: 'app' })).toMatchObject({ classification: 'contributor-fork' });
+  });
+});
+
+describe('renamed repository with an old-name remote', () => {
+  const headSha = 'b'.repeat(40);
+  const network = [{
+    owner: 'acme', repo: 'app-renamed', host: 'github.com', url: 'https://github.com/acme/app-renamed',
+    source: 'origin', renamedFrom: { owner: 'acme', repo: 'app' },
+  }];
+  const pull = {
+    ...openPull,
+    base: { ref: 'main', repo: { owner: { login: 'acme' }, name: 'app-renamed', html_url: 'https://github.com/acme/app-renamed' } },
+    head: { ref: 'feature', sha: headSha, repo: {
+      owner: { login: 'acme' }, name: 'app-renamed',
+      html_url: 'https://github.com/acme/app-renamed',
+      clone_url: 'https://github.com/acme/app-renamed.git',
+      ssh_url: 'git@github.com:acme/app-renamed.git',
+    } },
+  };
+
+  test('reads the pull request head and classifies its source under the name GitHub answers', async () => {
+    const pullsGet = vi.fn(async () => ({ data: pull }));
+    const resources = createGitHubResources({
+      load: async () => ({ rateLimit: { isGitHubRateLimited: () => false } }),
+      accountOf: () => ({ octokit: { rest: { pulls: { get: pullsGet } } } }),
+      resolveRepo: async () => ({ repo: { owner: 'acme', repo: 'app', host: 'github.com' } }),
+      resolveNetwork: async () => network,
+    });
+
+    const head = await resources.readChangeRequestHead({ session, directory: '/repo', remote: 'origin', number: 42 });
+    expect(head).toEqual({
+      project: { id: 'acme/app-renamed', owner: 'acme', name: 'app-renamed' },
+      headSha,
+      headBranch: 'feature',
+      headOwner: 'acme',
+    });
+    expect(pullsGet).toHaveBeenLastCalledWith({ owner: 'acme', repo: 'app-renamed', pull_number: 42 });
+
+    const source = await resources.resolveChangeRequestSource({
+      session,
+      context: { directory: '/repo', primaryRemote: 'origin' },
+      project: { id: 'acme/app-renamed', owner: 'acme', name: 'app-renamed' },
+      number: 42,
+      expectedHeadSha: headSha,
+      requestedRemoteName: 'origin',
+    });
+    expect(source).toMatchObject({
+      sourceProject: { id: 'acme/app-renamed', owner: 'acme', name: 'app-renamed' },
+      targetProject: { id: 'acme/app-renamed', owner: 'acme', name: 'app-renamed' },
+      classification: 'same-repository',
+    });
   });
 });

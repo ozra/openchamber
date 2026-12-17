@@ -11,19 +11,24 @@ import { isVSCodeRuntime } from '@/lib/desktop';
 import { useI18n } from '@/lib/i18n';
 import { useConfigStore } from '@/stores/useConfigStore';
 
-interface InlineDictationButtonProps {
+type InlineDictationButtonProps = {
   fieldKey: string;
   panelKey: string;
-  captureInsert: () => (text: string) => void;
+  showFailureToast?: boolean;
   disabled?: boolean;
   buttonClassName: string;
   iconClassName?: string;
-}
+} & (
+  | { captureInsert: () => (text: string) => void; onTranscript?: never }
+  | { onTranscript: (text: string) => void; captureInsert?: never }
+);
 
 export const InlineDictationButton: React.FC<InlineDictationButtonProps> = ({
   fieldKey,
   panelKey,
   captureInsert,
+  onTranscript,
+  showFailureToast,
   disabled,
   buttonClassName,
   iconClassName = 'h-4 w-4',
@@ -62,7 +67,7 @@ export const InlineDictationButton: React.FC<InlineDictationButtonProps> = ({
     <ButtonTooltip label={t('chat.dictation.start')} className="shrink-0">
       <button
         type="button"
-        onClick={() => startFieldDictation({ fieldKey, panelKey, insert: captureInsert() })}
+        onClick={() => startFieldDictation({ fieldKey, panelKey, insert: captureInsert ? captureInsert() : onTranscript, showFailureToast })}
         disabled={disabled}
         className={buttonClassName}
         aria-label={t('chat.dictation.start')}

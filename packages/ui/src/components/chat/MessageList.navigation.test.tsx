@@ -17,6 +17,7 @@ import { ThemeSystemProvider } from '@/contexts/ThemeSystemContext';
 import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
 import type { RuntimeAPIs } from '@/lib/api/types';
 import { TimelineRail } from './components/timelineRail/TimelineRail';
+import { useSessionListRegistration } from './column/useSessionListRegistration';
 
 const { default: MessageList } = await import('./MessageList');
 const { MarkdownContent } = await import('./MarkdownRendererImpl');
@@ -37,8 +38,18 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         clientHeight: { configurable: true, get: () => 800 },
         clientWidth: { configurable: true, get: () => 800 },
         scrollHeight: { configurable: true, get: () => 1600 },
+        offsetHeight: { configurable: true, get() { return this.classList.contains('oc-transcript-row') ? 100 : 0; } },
     });
-    dom.HTMLElement.prototype.getBoundingClientRect = () => new dom.DOMRect(0, 0, 800, 320);
+    // The native list reads row geometry from the DOM. Happy DOM has no layout.
+    dom.HTMLElement.prototype.getBoundingClientRect = function () {
+        const scroller = this.closest('[data-transcript]');
+        if (scroller && scroller !== this) {
+            const rows = [...scroller.querySelectorAll('.oc-transcript-row')];
+            const index = rows.findIndex((row) => row === this || row.contains(this) || this.contains(row));
+            if (index >= 0) return new dom.DOMRect(0, index * 100 - scroller.scrollTop, 800, 100);
+        }
+        return new dom.DOMRect(0, 0, 800, 320);
+    };
     const matchMedia = dom.matchMedia.bind(dom);
     dom.matchMedia = (query) => {
         const result = matchMedia(query);
@@ -47,8 +58,9 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
     };
     const values = {
         window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, Element: dom.Element,
-        Node: dom.Node, WheelEvent: dom.WheelEvent, localStorage: dom.localStorage, sessionStorage: dom.sessionStorage,
-        getComputedStyle: dom.getComputedStyle.bind(dom), ResizeObserver: dom.ResizeObserver, MutationObserver: dom.MutationObserver,
+        Node: dom.Node, NodeList: dom.NodeList, SVGElement: dom.SVGElement, WheelEvent: dom.WheelEvent, CustomEvent: dom.CustomEvent,
+        localStorage: dom.localStorage, sessionStorage: dom.sessionStorage,
+        getComputedStyle: dom.getComputedStyle.bind(dom), ResizeObserver: dom.ResizeObserver, IntersectionObserver: dom.IntersectionObserver, MutationObserver: dom.MutationObserver,
         requestAnimationFrame, cancelAnimationFrame, Highlight: TestHighlight,
         CSS: { highlights, escape: (value: string) => value }, IS_REACT_ACT_ENVIRONMENT: true,
     };
@@ -77,24 +89,24 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         get permissions() { return unavailable(); }, get notifications() { return unavailable(); },
         get sourceControl() { return unavailable(); },
     };
-    const previousMode = useUIStore.getState().activityRenderMode;
     const previousReasoning = useUIStore.getState().showReasoningTraces;
     const previousRailOpen = useUIStore.getState().isPromptNavigatorPanelOpen;
     const previousInstructions = useUIStore.getState().showInstructionHistory;
-    useUIStore.setState({ activityRenderMode: 'collapsed', showReasoningTraces: true, isPromptNavigatorPanelOpen: false });
+    useUIStore.setState({ showReasoningTraces: true, isPromptNavigatorPanelOpen: false });
     const turn = (prefix: string, created: number): ChatMessageEntry[] => {
         const userId = `${prefix}-user`;
         return [
             { info: { id: userId, sessionID: 'quote-navigation', role: 'user', time: { created } }, parts: [
                 { id: `${prefix}-prompt`, sessionID: 'quote-navigation', messageID: userId, type: 'text', text: 'Check this.' },
             ] },
-            ...['source', 'answer'].map((kind, index): ChatMessageEntry => {
+            // A turn folds from its second work item, so the quoted step has one before it.
+            ...['prepare', 'source', 'answer'].map((kind, index): ChatMessageEntry => {
                 const id = `${prefix}-${kind}`;
                 return {
-                    info: { id, sessionID: 'quote-navigation', role: 'assistant', agent: 'build', providerID: 'mock', modelID: 'mock', finish: index === 0 ? 'tool-calls' : 'stop', time: { created: created + index + 1, completed: created + index + 2 } },
+                    info: { id, sessionID: 'quote-navigation', role: 'assistant', agent: 'build', providerID: 'mock', modelID: 'mock', finish: kind === 'answer' ? 'stop' : 'tool-calls', time: { created: created + index + 1, completed: created + index + 2 } },
                     parts: [
-                        ...(index === 0 ? [{ id: `${id}-reasoning`, sessionID: 'quote-navigation', messageID: id, type: 'reasoning' as const, text: 'Checking.', time: { start: created, end: created + 1 } }] : []),
-                        { id: `${id}-text`, sessionID: 'quote-navigation', messageID: id, type: 'text', text: index === 0 ? `Earlier **${prefix} quoted text** here.` : 'Done.' },
+                        ...(kind !== 'answer' ? [{ id: `${id}-reasoning`, sessionID: 'quote-navigation', messageID: id, type: 'reasoning' as const, text: 'Checking.', time: { start: created, end: created + 1 } }] : []),
+                        { id: `${id}-text`, sessionID: 'quote-navigation', messageID: id, type: 'text', text: kind === 'source' ? `Earlier **${prefix} quoted text** here.` : kind === 'prepare' ? 'Preparing.' : 'Done.' },
                     ],
                 };
             }),
@@ -121,17 +133,18 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
             railScrollRef.current = node instanceof window.HTMLDivElement ? node : null;
             setScrollNode(node);
         }, []);
+        const { registerSessionList, railReady } = useSessionListRegistration('quote-navigation', register, railScrollRef);
         return <>
             <React.Activity mode="visible">
-                <MessageList ref={ref} sessionKey="quote-navigation" messages={messages} isLoadingOlder={false} registerList={register} scrollContainerProps={{ 'data-scrollbar': 'chat' }} />
+                <MessageList ref={ref} sessionKey="quote-navigation" messages={messages} isLoadingOlder={false} registerList={registerSessionList} scrollContainerProps={{ 'data-scrollbar': 'chat' }} />
             </React.Activity>
-            <TimelineRail key={String(mobile)} isMobile={mobile} listRef={ref} scrollRef={railScrollRef} activeTurnId="recent-user"
+            {railReady && <TimelineRail key={String(mobile)} isMobile={mobile} listRef={ref} scrollRef={railScrollRef} activeTurnId="recent-user"
                 onSelectTurn={(id) => { selectedTurn = id; jumps.push(id); }}
                 onSelectMessage={({ messageId, instructionId }) => {
                     jumps.push(messageId);
                     expect(ref.current?.scrollToMessageId(messageId, { instructionId })).toBe(true);
                 }}
-                canLoadEarlier={false} isLoadingOlder={false} onLoadEarlier={() => {}} />
+                canLoadEarlier={false} isLoadingOlder={false} onLoadEarlier={() => {}} />}
             <ChatQuoteHighlightLayer store={quoteStore} scrollNode={scrollNode}
                 loadHistoryUntilMessage={async (id) => messages.some((message) => message.info.id === id) || new Promise<boolean>((resolve) => { finishLoad = resolve; })}
                 scrollToMessage={async (id, options) => ref.current?.scrollToMessageId(id, options) ?? false} />
@@ -166,8 +179,6 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         for (let index = 0; index < 30 && !highlights.has('oc-chat-quote'); index += 1) await flush();
         const source = host.querySelector(`[data-message-id="${prefix}-source"]`);
         expect(source).not.toBeNull();
-        // An opened fold draws its steps as rows of their own, outside any closed fold.
-        expect(source?.closest('[data-live-activity-content][aria-hidden="true"]')).toBeNull();
         expect(source?.textContent).toContain(`${prefix} quoted text`);
         expect([...highlights.get('oc-chat-quote') ?? []].map((range) => range.toString())).toEqual([`${prefix} quoted text`]);
     };
@@ -236,17 +247,17 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         await pointer('pointermove', prompt);
         expect(jumps).toEqual([target]);
         for (let index = 0; index < 5; index += 1) await flush();
-        const summary = [...host.querySelectorAll('summary')].find(row => row.textContent?.includes('AGENTS.md'));
-        if (!summary) throw new Error('Missing instruction disclosure');
+        const notice = (id: string) => host.querySelector<HTMLElement>(`[data-reasoning-block-id="notice:${id}"]`);
+        const details = notice(target);
+        const summary = details?.querySelector<HTMLElement>('[role="button"][aria-expanded]');
+        if (!details || !summary) throw new Error('Missing instruction disclosure');
+        expect(summary.textContent).toContain('AGENTS.md');
         expect(summary.textContent).toContain('≈6 tokens');
-        expect(summary.closest('[data-message-id]')?.getAttribute('data-message-id')).toBe(target);
-        const details = summary.closest('details')!;
-        expect(details.open).toBe(false);
-        await act(async () => {
-            details.open = true;
-            details.dispatchEvent(new window.Event('toggle'));
-        });
-        expect(details.querySelector('pre')?.textContent).toBe('<img src="private"> test');
+        expect(summary.getAttribute('aria-expanded')).toBe('false');
+        await act(async () => summary.click());
+        for (let index = 0; index < 30 && !details.querySelector('pre'); index += 1) await flush();
+        expect(summary.getAttribute('aria-expanded')).toBe('true');
+        expect(details.querySelector('pre')?.textContent).toContain('<img src="private"> test');
         expect(details.querySelector('img')).toBeNull();
         await pointer('pointerdown', prompt);
         await pointer('pointermove', instruction);
@@ -268,13 +279,13 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         expect(ref.current?.hasMessageRow(afterCompaction)).toBe(true);
         await act(async () => { expect(ref.current?.scrollToMessageId(afterCompaction)).toBe(true); });
         for (let index = 0; index < 5; index += 1) await flush();
-        expect(host.querySelector(`[data-message-id="${afterCompaction}"] summary`)?.textContent).toContain('AGENTS.md');
-        expect(host.querySelector('[data-message-id="baseline:quote-navigation:compact"] summary')?.textContent).toContain('≈6 tokens');
+        expect(notice(afterCompaction)?.textContent).toContain('AGENTS.md');
+        expect(notice('baseline:quote-navigation:compact')?.textContent).toContain('≈6 tokens');
         await act(async () => useUIStore.setState({ showInstructionHistory: false }));
         expect(host.textContent).not.toContain('AGENTS.md');
     } finally {
         await act(async () => root.unmount());
-        useUIStore.setState({ activityRenderMode: previousMode, showReasoningTraces: previousReasoning, isPromptNavigatorPanelOpen: previousRailOpen, showInstructionHistory: previousInstructions });
+        useUIStore.setState({ showReasoningTraces: previousReasoning, isPromptNavigatorPanelOpen: previousRailOpen, showInstructionHistory: previousInstructions });
         globalThis.fetch = originalFetch;
         for (const [name, descriptor] of previous) {
             if (descriptor) Object.defineProperty(globalThis, name, descriptor);
@@ -297,6 +308,7 @@ test('retains real lists and Markdown while reconnecting only the selected scrol
         sessionStorage: dom.sessionStorage,
         getComputedStyle: dom.getComputedStyle.bind(dom),
         ResizeObserver: dom.ResizeObserver,
+        IntersectionObserver: dom.IntersectionObserver,
         MutationObserver: dom.MutationObserver,
         requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
         cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
@@ -361,7 +373,7 @@ test('retains real lists and Markdown while reconnecting only the selected scrol
     const render = (name: string, text = `**${name}**`) => act(async () => {
         root.render(
             <SyncProvider sdk={sdk} directory="/repo">
-                <Harness name={name} text={text} />
+                <I18nProvider><Harness name={name} text={text} /></I18nProvider>
             </SyncProvider>,
         );
     });
@@ -420,7 +432,7 @@ test('owns one anchor hold and removes its frame and input listeners on hide', a
     const values = {
         window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, Element: dom.Element,
         Node: dom.Node, localStorage: dom.localStorage, sessionStorage: dom.sessionStorage,
-        getComputedStyle: dom.getComputedStyle.bind(dom), ResizeObserver: dom.ResizeObserver, MutationObserver: dom.MutationObserver,
+        getComputedStyle: dom.getComputedStyle.bind(dom), ResizeObserver: dom.ResizeObserver, IntersectionObserver: dom.IntersectionObserver, MutationObserver: dom.MutationObserver,
         requestAnimationFrame, cancelAnimationFrame, IS_REACT_ACT_ENVIRONMENT: true,
     };
     const previous = Object.keys(values).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -434,15 +446,17 @@ test('owns one anchor hold and removes its frame and input listeners on hide', a
     const messages: [] = [];
     const render = (mode: 'visible' | 'hidden') => root.render(
         <SyncProvider sdk={sdk} directory="/repo">
-            <React.Activity mode={mode}>
-                <MessageList
-                    ref={ref}
-                    sessionKey="navigation"
-                    messages={messages}
-                    isLoadingOlder={false}
-                    scrollContainerProps={{ 'data-scrollbar': 'chat' }}
-                />
-            </React.Activity>
+            <I18nProvider>
+                <React.Activity mode={mode}>
+                    <MessageList
+                        ref={ref}
+                        sessionKey="navigation"
+                        messages={messages}
+                        isLoadingOlder={false}
+                        scrollContainerProps={{ 'data-scrollbar': 'chat' }}
+                    />
+                </React.Activity>
+            </I18nProvider>
         </SyncProvider>,
     );
     try {

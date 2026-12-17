@@ -1,11 +1,14 @@
 import { createFolderChangeWatch } from '../fs/folder-change-watch.js';
 import { isDeepStrictEqual } from 'node:util';
 import { isBlankSettingsText, isNotifiableSettingsKey, parsePreferencesDocument } from './settings-files.js';
+import { withSettingsRecoveryLock } from './settings-lock.js';
 import type { PreferenceFields } from './settings-files.js';
 import type { SettingsDocument, createSettingsHelpers } from './settings-helpers.js';
 import type { FolderWatchTimer, FolderWatchTimers } from '../fs/folder-change-watch.js';
 import type fsModule from 'node:fs/promises';
 import type pathModule from 'node:path';
+import { parseJsonFileText } from '../shared/json-values.js';
+import { resolvePublishWatchDirectories, type PublishTargetFs } from './settings-publication.js';
 
 type SettingsFileSource = 'settings' | 'preferences';
 export class SettingsWriteConflict extends Error {}
@@ -19,7 +22,7 @@ type FileReadResult<Document> =
   | { status: 'failed'; document: Document | undefined; revision?: undefined; missing: boolean }
   | { status: 'ok'; document: Document; revision: number; missing?: boolean };
 interface SettingsFileStateOptions {
-  fsPromises: Pick<typeof fsModule, 'readFile' | 'rename'>;
+  fsPromises: Pick<typeof fsModule, 'readFile' | 'rename'> & PublishTargetFs;
   path: Pick<typeof pathModule, 'dirname' | 'basename'>;
   settingsFilePath: string;
   preferencesFilePath: string;
@@ -59,7 +62,7 @@ export const createSettingsFileState = ({
     }
   };
   const parse = (source: SettingsFileSource, text: string) => {
-    const document: unknown = JSON.parse(text);
+    const document: unknown = parseJsonFileText(text);
     if (!isSettingsDocument(document)) {
       throw new Error('Invalid settings document');
     }
@@ -100,8 +103,14 @@ export const createSettingsFileState = ({
   async function read(source: SettingsFileSource): Promise<FileReadResult<SettingsDocument | PreferenceFields>> {
     const revision = revisions.get(source) ?? 0;
     try {
-      const text = await fsPromises.readFile(paths[source], 'utf8');
-      if (isBlankSettingsText(text)) await setAsideBlankFile(source);
+      const observed = await fsPromises.readFile(paths[source], 'utf8');
+      const text = isBlankSettingsText(observed)
+        ? await withSettingsRecoveryLock(settingsFilePath, async () => {
+          const latest = await fsPromises.readFile(paths[source], 'utf8');
+          if (isBlankSettingsText(latest)) await setAsideBlankFile(source);
+          return latest;
+        })
+        : observed;
       const unchanged = contents.get(source) === text ? accepted.get(source) : undefined;
       const document = unchanged ?? parse(source, text);
       if (revision !== (revisions.get(source) ?? 0)) {
@@ -160,42 +169,77 @@ export const createSettingsFileState = ({
     } | null = null;
     let baseline = false;
     let stopped = false;
-    const watcher = createFolderChangeWatch({
-      fsWatch: options.fsWatch,
-      root: path.dirname(settingsFilePath),
-      pollMs,
-      logger,
-      fingerprint: async () => {
-        const [settings, preferences] = await Promise.all([read('settings'), read('preferences')]);
-        observed = { settings, preferences };
-        if (!baseline) {
-          baseline = true;
+    let watcher: ReturnType<typeof createFolderChangeWatch<Timer>> | null = null;
+    const root = path.dirname(settingsFilePath);
+    const watchRoots = async () => {
+      const additionalRoots = new Set<string>();
+      let resolvedRoot = root;
+      try {
+        resolvedRoot = await fsPromises.realpath?.(root) ?? root;
+      } catch {
+        resolvedRoot = root;
+      }
+      for (const filePath of [settingsFilePath, preferencesFilePath]) {
+        try {
+          for (const directory of await resolvePublishWatchDirectories(filePath, fsPromises)) {
+            if (directory !== root && directory !== resolvedRoot) additionalRoots.add(directory);
+          }
+        } catch {
+          continue;
+        }
+      }
+      return [...additionalRoots];
+    };
+    const ready = (async () => {
+      const additionalRoots = await watchRoots();
+      if (stopped) return;
+      watcher = createFolderChangeWatch<Timer>({
+        fsWatch: options.fsWatch,
+        root,
+        additionalRoots,
+        resolveAdditionalRoots: watchRoots,
+        pollMs,
+        logger,
+        fingerprint: async () => {
+          const [settings, preferences] = await Promise.all([read('settings'), read('preferences')]);
+          observed = { settings, preferences };
+          if (!baseline) {
+            baseline = true;
+            for (const source of ['settings', 'preferences'] as const) {
+              const result = observed[source];
+              if (stopped) return '';
+              if (result?.status === 'ok') reported.set(source, result.document);
+            }
+          }
+          return JSON.stringify({
+            settings: settings.status === 'ok' ? settings.document : null,
+            preferences: preferences.status === 'ok' ? preferences.document : null,
+          });
+        },
+        onChange: async () => {
+          if (!observed) return;
           for (const source of ['settings', 'preferences'] as const) {
             const result = observed[source];
-            if (stopped) return '';
-            if (result?.status === 'ok') reported.set(source, result.document);
+            if (stopped) return;
+            if (result?.status !== 'ok') continue;
+            if (result.revision !== revisions.get(source)) continue;
+            const changedKeys = getPendingChangedKeys(source);
+            if (changedKeys.length > 0) await onChange({ source, changedKeys });
+            if (!stopped && result.revision === revisions.get(source)) reported.set(source, result.document);
           }
-        }
-        return JSON.stringify({
-          settings: settings.status === 'ok' ? settings.document : null,
-          preferences: preferences.status === 'ok' ? preferences.document : null,
-        });
+        },
+        timers: options.timers,
+      });
+      await watcher.ready;
+    })();
+    return {
+      ready,
+      check: async () => {
+        await ready;
+        await watcher?.check();
       },
-      onChange: async () => {
-        if (!observed) return;
-        for (const source of ['settings', 'preferences'] as const) {
-          const result = observed[source];
-          if (stopped) return;
-          if (result?.status !== 'ok') continue;
-          if (result.revision !== revisions.get(source)) continue;
-          const changedKeys = getPendingChangedKeys(source);
-          if (changedKeys.length > 0) await onChange({ source, changedKeys });
-          if (!stopped && result.revision === revisions.get(source)) reported.set(source, result.document);
-        }
-      },
-      timers: options.timers,
-    });
-    return { ...watcher, stop: () => { stopped = true; watcher.stop(); } };
+      stop: () => { stopped = true; watcher?.stop(); },
+    };
   };
 
   function readReported(source: 'settings'): SettingsDocument | undefined;
@@ -218,5 +262,14 @@ export const createSettingsFileState = ({
     if (document !== undefined && getRevision(source) === revision) reported.set(source, document);
   };
   const isUnreadable = (source: SettingsFileSource) => failures.has(source);
-  return { read, readForWrite, acknowledge, watch, readReported, readAccepted, hasUnreportedChanges, getRevision, getPendingChangedKeys, markReported, isUnreadable, takeSetAsideFiles };
+  const validate = (source: SettingsFileSource, text: string) => { parse(source, text); };
+
+  const readAuthoritativeSettings = async (): Promise<SettingsDocument> => {
+    const current = await read('settings');
+    if (current.status === 'failed') throw new Error('Cannot read settings.json');
+    return current.status === 'missing' ? {} : current.document;
+  };
+  const readAuthoritativeSkillCatalogs = async () => (await readAuthoritativeSettings()).skillCatalogs;
+
+  return { read, readForWrite, validate, acknowledge, watch, readReported, readAccepted, hasUnreportedChanges, getRevision, getPendingChangedKeys, markReported, isUnreadable, takeSetAsideFiles, readAuthoritativeSettings, readAuthoritativeSkillCatalogs };
 };

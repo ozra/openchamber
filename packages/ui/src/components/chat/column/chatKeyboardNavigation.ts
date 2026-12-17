@@ -52,6 +52,7 @@ export const hasBlockingChatOverlay = (): boolean => {
     const {
         isAboutDialogOpen,
         isCommandPaletteOpen,
+        isFileContentSearchOpen,
         isHelpDialogOpen,
         isProjectActionsDialogOpen,
         isImagePreviewOpen,
@@ -62,6 +63,7 @@ export const hasBlockingChatOverlay = (): boolean => {
 
     return isAboutDialogOpen
         || isCommandPaletteOpen
+        || isFileContentSearchOpen
         || isHelpDialogOpen
         || isProjectActionsDialogOpen
         || isImagePreviewOpen

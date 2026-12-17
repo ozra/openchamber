@@ -5,6 +5,7 @@ import { normalizeToolLabelKey } from '@/lib/conversationColors';
 import { resolveSyntaxTokens } from './syntax';
 import { withOpacity } from './color';
 import { getReadableThemeColors } from './readableColors';
+import { translucentWindowCSS } from './transparency';
 
 const TIMELINE_RAIL_REST_OPACITY_DARK = 1;
 const TIMELINE_RAIL_REST_OPACITY_LIGHT = 0.55;
@@ -162,7 +163,7 @@ const sidebarBaseRgb = hexToRgb(theme.colors.surface.muted);
     return vars;
   }
 
-  apply(theme: Theme): void {
+  apply(theme: Theme, translucentWindow = false): void {
     const cssVars = this.generate(theme);
     const style = document.createElement('style');
     style.id = 'opencode-theme-variables';
@@ -178,6 +179,10 @@ const sidebarBaseRgb = hexToRgb(theme.colors.surface.muted);
       styleContent = `:root {\n${cssVars}\n}\n\n:root:not(.dark) {\n${cssVars}\n}`;
       document.documentElement.classList.remove('dark');
       document.documentElement.classList.add('light');
+    }
+
+    if (translucentWindow) {
+      styleContent += translucentWindowCSS(theme);
     }
 
     style.textContent = styleContent;
@@ -213,6 +218,7 @@ const sidebarBaseRgb = hexToRgb(theme.colors.surface.muted);
     vars.push(`  --surface-elevated-foreground: ${surface.elevatedForeground};`);
     vars.push(`  --surface-overlay: ${surface.overlay};`);
     vars.push(`  --surface-subtle: ${surface.subtle};`);
+    if (surface.edge) vars.push(`  --oc-elevation-ring: ${surface.edge};`);
     return vars;
   }
 

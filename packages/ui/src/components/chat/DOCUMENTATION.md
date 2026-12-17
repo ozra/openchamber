@@ -99,9 +99,12 @@ OpenCode access.
 - Goal creation requires an available progress-checking model and the web
   server's loop; managing an existing goal remains available without that model.
   VS Code does not offer arming because its extension cannot drive the loop.
-- Goal dialog updates seed only untouched input, including an asynchronously
-  loaded file objective. Completed goals remain read-only because saving over
-  the outcome would create another active goal.
+- Updates to the goal the dialog shows seed only untouched input, including an
+  asynchronously loaded file objective; a replaced or removed goal starts the
+  form over from the goal as it is now. Completed goals remain read-only because
+  saving over the outcome would create another active goal. A Save edits only
+  the goal the form was filled from: when that goal completed or was replaced
+  before the Save landed, the Save fails with the update toast.
 - Goal usage stays absent until accounting supplies a number or a budget makes
   it useful. The goal's audit can continue after the agent becomes idle.
 - Review offers inspect the whole working tree because sessions sharing a
@@ -168,6 +171,13 @@ OpenCode access.
   already supplies bounds, and downward-growing lists would feed their changed
   bottom back into measurement. Bounds include visual-viewport panning, with a
   minimum visible height during transient keyboard geometry.
+- The expanded `/btw` panel and the form and permission docks use the measured
+  floating frame. Only `/btw` uses the lead digest row and reconstructs the
+  body's bottom from the frame anchor. Both measurements give the same bottom
+  while the body has height. The docks, autocompletes, and prompt history search
+  still measure their own bottom edge against `<main>` and the visual viewport.
+  VS Code mounts `/btw`, but its layout has no `<main>` ancestor, so the clamp
+  does not run there.
 - Snippet creation always opens its dialog before writing. An unmatched token
   such as `#42` cannot save a snippet through an accidental Enter.
 - Starter fit sums fractional rendered widths without rounding individual chips.
@@ -191,6 +201,8 @@ OpenCode access.
   than the heading's line (Noto Sans SC, Segoe UI) would otherwise lose the
   tails of p, y and g. Older WebKit (iOS 15) keeps the two-way clip through the
   `@supports` guard, so a long name never spills over the text after it.
+  In the compact heading, punctuation glued to the name's last grapheme stays
+  inside the name's span, so the line cannot break between them.
 - File reference ranges parse before single-line suffixes so `:10-20` cannot
   truncate to `:10`. Fenced-output matching requires an extension-bearing path
   and does not recognize backslash-separated Windows paths; inline-code
@@ -206,8 +218,19 @@ OpenCode access.
   checked asynchronously only on desktop, whose bridge can open a fallback
   after the click gesture; a web popup after that read can be blocked.
 - Permission shortcuts run in capture so the composer cannot consume Alt+Enter
-  as a newline. The newest pending request owns its column's keys, and Always
-  requires save patterns because an unsavable rule behaves like Allow once.
+  as a newline. The newest pending request owns its column's keys. When the dock
+  and Subagents show that same request, the focused actions answer with their
+  own draft. Always requires save patterns because an unsavable rule behaves
+  like Allow once.
+- A denial note opens on request and stays with that permission until answered
+  or unmounted. Failed replies leave the draft available for retry. The field
+  owns its keys: permission shortcuts skip it in capture, Enter leaves the
+  request and composer alone, and Escape clears the note before `/btw` can exit.
+- A permission card never shows a bare `*` as a folder: OpenCode asks for `*`
+  when it cannot tell which folders a shell command touches, and the card
+  names that in words. A non-shell request raised by a shell call shows the
+  command from the call its `source` names; a subagent's message is read from
+  OpenCode because its parent's view has not loaded it.
 - Form resets compare content, not object identity, so pending-list rebuilds
   cannot discard answers. A fading-out dock retains its mounted runtime key
   and cannot save old answers under a newly selected runtime.
@@ -218,6 +241,13 @@ OpenCode access.
   presentation stays separate from the composer's own status bar.
 
 ## Decisions
+
+### Why effort keeps its own menu beside the model and not only the picker chip
+
+The model trigger once carried "/ medium" inside it, and effort changed only by
+clicking the chip on a row of the model picker. People missed the direct pick:
+a click on the level now opens a menu of levels, while the chip in the picker
+still cycles. Settings' `ModelSelector` draws the same pair of triggers.
 
 ### Why composer highlighting uses positional emphasis and not every delimiter
 

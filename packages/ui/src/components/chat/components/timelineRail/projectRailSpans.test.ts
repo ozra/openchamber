@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import type { AssistantMessage, Message, Part, UserMessage } from '@/lib/opencode/model';
+import type { AssistantMessage, Message, Part, ToolPart, UserMessage } from '@/lib/opencode/model';
 import { sessionNoticePart } from '@/lib/opencode/session-notices';
 
 import { projectTurnRecords } from '../../lib/turns/projectTurnRecords';
 import { buildHistoryEntries, type TimelineEntry } from '../../lib/turns/timelineEntries';
-import { buildTimelineRows } from '../../lib/turns/timelineRows';
+import { buildTimelineRows, deepExpansionKey } from '../../lib/turns/timelineRows';
 import type { ChatMessageEntry } from '../../lib/turns/types';
 import { layoutRailSpans, resolveRailMetrics } from './layoutRailSpans';
 import { isPromptKind, laneOfKind, projectRailSpans } from './projectRailSpans';
@@ -27,7 +27,7 @@ const reasoning = (messageID: string, value: string): Part => ({
     id: `${messageID}:reasoning:0`, sessionID: 's', messageID, type: 'reasoning', text: value, time: { start: 1, end: 2 },
 });
 
-const readTool = (messageID: string, callID: string, path: string, output: string): Part => ({
+const readTool = (messageID: string, callID: string, path: string, output: string): ToolPart => ({
     id: callID,
     sessionID: 's',
     messageID,
@@ -75,11 +75,12 @@ describe('projectRailSpans', () => {
             assistant('reply', [text('reply', 0, '| Field | Result |\n|---|---|\n' + '| count | 42 |\n'.repeat(60))]),
             user('next', 'Continue'),
         ]);
-        for (const groupedActivity of [false, true]) {
+        for (const expanded of [false, true]) {
             const rows = buildTimelineRows(entries, {
-                groupedActivity, collapsedActivity: false, expandedTurns: new Map(), showReasoningTraces: true,
+                expandedTurns: expanded ? new Map([['u', true], [deepExpansionKey('u'), true]]) : new Map(),
+                showReasoningTraces: true,
             }, []);
-            const replyTop = groupedActivity ? 120 : 848;
+            const replyTop = expanded ? 848 : 120;
             const nextTop = replyTop + 3000;
             const layout = layoutRailSpans({
                 spans: projectRailSpans(entries, true),
@@ -104,14 +105,16 @@ describe('projectRailSpans', () => {
     });
 
     test('a tall table sharing a message row does not stretch preceding tool headers', () => {
-        const tools = Array.from({ length: 20 }, (_, i) => readTool('a', `c${i}`, 'a', 'ok'));
+        // Standalone calls share a row with text; consecutive reads now form a group.
+        const tools = Array.from({ length: 20 }, (_, i) => ({ ...readTool('a', `c${i}`, 'a', 'ok'), tool: 'question' }));
         const entries = rowsOf([
             user('u', 'Check the results'),
             assistant('a', [...tools, text('a', 0, '| Field | Result |\n|---|---|\n' + '| count | 42 |\n'.repeat(60))]),
         ]);
         const rows = buildTimelineRows(entries, {
-            collapsedActivity: false, expandedTurns: new Map(), showReasoningTraces: true,
+            expandedTurns: new Map(), showReasoningTraces: true,
         }, []);
+        expect(rows.filter(row => row.kind === 'turn-message')).toHaveLength(1);
         const layout = layoutRailSpans({
             spans: projectRailSpans(entries, true), rows,
             rowGeometry: (key, scope) => {
@@ -130,7 +133,7 @@ describe('projectRailSpans', () => {
         const entries = rowsOf([user('u', 'hello'), assistant('a', tools)]);
         if (entries[0].kind === 'turn') entries[0].isLastTurn = true;
         const rows = buildTimelineRows(entries, {
-            working: true, groupedActivity: true, collapsedActivity: false, expandedTurns: new Map(), showReasoningTraces: true,
+            working: true, expandedTurns: new Map(), showReasoningTraces: true,
         }, []);
         const layout = layoutRailSpans({
             spans: projectRailSpans(entries, true), rows,
@@ -142,15 +145,15 @@ describe('projectRailSpans', () => {
         expect(layout.toRail(248)).toBeCloseTo(layout.placed[4].top);
     });
 
-    test('a tool after a multi-row answer stays after its last text slice', () => {
+    test.each(['question', 'opencode.read'])('%s after a multi-row answer stays after its last text slice', (tool) => {
         const paragraph = `Paragraph ${'hello '.repeat(40)}\n\n`;
         const answer = text('a', 0, paragraph.repeat(24));
         if (answer.type === 'text') answer.time = { start: 1, end: 2 };
-        const message = assistant('a', [answer, readTool('a', 'c', 'a', 'ok')]);
+        const message = assistant('a', [answer, { ...readTool('a', 'c', 'a', 'ok'), tool }]);
         if (message.info.role === 'assistant') message.info.time.completed = 3;
         const entries = rowsOf([user('u', 'hello'), message]);
         const rows = buildTimelineRows(entries, {
-            collapsedActivity: false, expandedTurns: new Map(), showReasoningTraces: true,
+            expandedTurns: new Map(), showReasoningTraces: true,
         }, []);
         const layout = layoutRailSpans({
             spans: projectRailSpans(entries, true), rows,
@@ -161,7 +164,11 @@ describe('projectRailSpans', () => {
         });
         expect(rows.length).toBeGreaterThan(2);
         expect(layout.placed).toHaveLength(3);
-        expect(layout.toRail(48 + 500 * (rows.length - 1))).toBeLessThan(layout.placed[2].top);
+        const last = rows.at(-1);
+        expect(last?.kind === 'turn-message' && last.slice?.from?.partId).toBe(tool === 'question' ? answer.id : 'c');
+        const lastTop = layout.toRail(48 + 500 * (rows.length - 1));
+        if (tool === 'question') expect(lastTop).toBeLessThan(layout.placed[2].top);
+        else expect(lastTop).toBeCloseTo(layout.placed[2].top);
     });
 
     test('one span per prompt, reply text, thinking block and tool call, with stable ids', () => {

@@ -1,5 +1,5 @@
 import { isWaitingSteer, type Message, type Part } from '@/lib/opencode/model';
-import type { TurnActivityRecord, TurnChangedFile, TurnGroupingContext } from '../lib/turns/types';
+import type { TurnChangedFile, TurnGroupingContext } from '../lib/turns/types';
 
 type MessageRecord = {
   info: Message;
@@ -173,47 +173,6 @@ const areTurnChangedFilesEqual = (left?: TurnChangedFile[], right?: TurnChangedF
   return true;
 };
 
-const areTurnActivityRecordsEqual = (left: TurnActivityRecord, right: TurnActivityRecord): boolean => {
-  return left.id === right.id
-    && left.messageId === right.messageId
-    && left.kind === right.kind
-    && left.partIndex === right.partIndex
-    && left.endedAt === right.endedAt
-    && areRenderRelevantPartsEqual([left.part], [right.part]);
-};
-
-const areRelevantActivityPartsEqual = (
-  left: TurnActivityRecord[] | undefined,
-  right: TurnActivityRecord[] | undefined,
-  messageId: string,
-): boolean => {
-  let leftIndex = 0;
-  let rightIndex = 0;
-
-  while (true) {
-    while (leftIndex < (left?.length ?? 0) && left?.[leftIndex]?.messageId !== messageId) {
-      leftIndex += 1;
-    }
-    while (rightIndex < (right?.length ?? 0) && right?.[rightIndex]?.messageId !== messageId) {
-      rightIndex += 1;
-    }
-
-    const leftRecord = left?.[leftIndex];
-    const rightRecord = right?.[rightIndex];
-
-    if (!leftRecord || !rightRecord) {
-      return leftRecord === rightRecord;
-    }
-
-    if (!areTurnActivityRecordsEqual(leftRecord, rightRecord)) {
-      return false;
-    }
-
-    leftIndex += 1;
-    rightIndex += 1;
-  }
-};
-
 const areStringListsEqual = (left: string[] | undefined, right: string[] | undefined): boolean => {
   if (left === right) return true;
   if (!left || !right || left.length !== right.length) return false;
@@ -243,6 +202,7 @@ export const areRelevantTurnGroupingContextsEqual = (
   if (left.isFirstAssistantInTurn !== right.isFirstAssistantInTurn) return false;
   if (!areStringListsEqual(left.earlierAssistantText, right.earlierAssistantText)) return false;
   if (left.isLastAssistantInTurn !== right.isLastAssistantInTurn) return false;
+  if (left.footerMovesOn !== right.footerMovesOn) return false;
   if (left.opensAnswerText !== right.opensAnswerText) return false;
   if (left.isLatestTurn !== right.isLatestTurn) return false;
   if (left.isWorking !== right.isWorking) return false;
@@ -253,10 +213,6 @@ export const areRelevantTurnGroupingContextsEqual = (
 
   const headerRelevant = left.headerMessageId === messageId || right.headerMessageId === messageId;
   if (headerRelevant && left.headerMessageId !== right.headerMessageId) {
-    return false;
-  }
-
-  if (!areRelevantActivityPartsEqual(left.activityParts, right.activityParts, messageId)) {
     return false;
   }
 

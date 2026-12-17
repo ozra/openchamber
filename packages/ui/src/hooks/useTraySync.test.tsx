@@ -18,7 +18,11 @@ import { useI18nStore } from '@/lib/i18n';
 import { dict as germanDictionary } from '@/lib/i18n/messages/de';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useUIStore } from '@/stores/useUIStore';
-import { useQuotaStore } from '@/stores/useQuotaStore';
+import { quotaScopeKey, quotaScopeOf, useQuotaStore, type QuotaScope } from '@/stores/useQuotaStore';
+
+const seedScope = (partial: Partial<QuotaScope>) => useQuotaStore.setState((state) => ({
+  scopes: { ...state.scopes, [quotaScopeKey(null)]: { ...quotaScopeOf(state), ...partial } },
+}));
 import type { ProviderResult } from '@/types/quota';
 import { applyBackgroundShellEvents } from '@/sync/background-shells';
 import { replaceGlobalSessionStatusById, setSessionParentResolver } from '@/sync/global-session-status';
@@ -53,12 +57,14 @@ describe('Dock badge with the macOS menu bar disabled', () => {
   let root: Root;
   const counts: number[] = [];
   const unreadLists: { id: string; title: string; directory: string }[][] = [];
+  const trayLists: string[][] = [];
   let listenerCount = 0;
   let intervalCount = 0;
-  const invoke = async (command: string, args?: { dockBadgeCount?: number; dockUnreadSessions?: { id: string; title: string; directory: string }[] }) => {
+  const invoke = async (command: string, args?: { dockBadgeCount?: number; dockUnreadSessions?: { id: string; title: string; directory: string }[]; sessions?: { id: string }[] }) => {
     if (command === 'desktop_tray_actions_ready') return null;
     expect(command).toBe('desktop_tray_update');
     if (args?.dockBadgeCount !== undefined) counts.push(args.dockBadgeCount);
+    if (args?.sessions) trayLists.push(args.sessions.map((item) => item.id));
     if (args?.dockUnreadSessions) unreadLists.push(args.dockUnreadSessions);
     return null;
   };
@@ -92,6 +98,7 @@ describe('Dock badge with the macOS menu bar disabled', () => {
     useSessionDisplayStore.setState({ showChatsSection: true, showPinnedSection: true, showWorkSection: true });
     counts.length = 0;
     unreadLists.length = 0;
+    trayLists.length = 0;
     listenerCount = 0;
     intervalCount = 0;
     root = createRoot(document.createElement('div'));
@@ -393,6 +400,16 @@ describe('Dock badge with the macOS menu bar disabled', () => {
     );
   });
 
+  test('lists the most recent chats first in the tray menu, up to its limit', async () => {
+    Object.assign(dom, { __OPENCHAMBER_ELECTRON__: { runtime: 'electron', trayEnabled: true } });
+    const order = [7, 29, 3, 18, 0, 25, 11, 22, 14, 5, 27, 9, 20, 1, 16, 24, 6, 13, 28, 2, 19, 10, 26, 4, 15, 21, 8, 23, 12, 17];
+    useGlobalSessionsStore.setState({
+      activeSessions: order.map((rank) => ({ ...session(`root-${rank}`), time: { created: 1, updated: 100 + rank } })),
+    });
+    await act(async () => root.render(<Harness />));
+    expect(trayLists.at(-1)).toEqual(Array.from({ length: 20 }, (_, index) => `root-${29 - index}`));
+  });
+
   test('keeps the dock unread list in snapshots with the tray enabled too', async () => {
     Object.assign(dom, { __OPENCHAMBER_ELECTRON__: { runtime: 'electron', trayEnabled: true } });
     finishTurn('root');
@@ -565,7 +582,8 @@ describe('tray usage names the account its meters belong to', () => {
       IS_REACT_ACT_ENVIRONMENT: true,
     });
     // Already loaded for this runtime, so mounting the tray starts no quota read.
-    useQuotaStore.setState({ loadedRuntimeKey: getRuntimeKey(), dropdownProviderIds: ['opencode-go'], results: [] });
+    seedScope({ loadedRuntimeKey: getRuntimeKey(), results: [] });
+    useQuotaStore.setState({ savedDropdownProviderIds: ['opencode-go'] });
     groups.length = 0;
     root = createRoot(document.createElement('div'));
   });
@@ -579,19 +597,19 @@ describe('tray usage names the account its meters belong to', () => {
 
   test('a switch between accounts with equal meters still reaches the tray', async () => {
     await act(async () => root.render(<Harness />));
-    useQuotaStore.setState({ results: [goResult('outlook')] });
+    seedScope({ results: [goResult('outlook')] });
     await flush();
     expect(groups.at(-1)).toMatchObject([{ provider: 'OpenCode Go', account: 'outlook' }]);
 
-    useQuotaStore.setState({ results: [goResult('solar tool')] });
+    seedScope({ results: [goResult('solar tool')] });
     await flush();
     expect(groups.at(-1)).toMatchObject([{ provider: 'OpenCode Go', account: 'solar tool' }]);
   });
 
   test('a Codex sign-in email stays out of the tray heading', async () => {
-    useQuotaStore.setState({ dropdownProviderIds: ['codex'] });
+    useQuotaStore.setState({ savedDropdownProviderIds: ['codex'] });
     await act(async () => root.render(<Harness />));
-    useQuotaStore.setState({ results: [{ ...goResult('cli@example.com'), providerId: 'codex', providerName: 'Codex' }] });
+    seedScope({ results: [{ ...goResult('cli@example.com'), providerId: 'codex', providerName: 'Codex' }] });
     await flush();
     expect(groups.at(-1)).toMatchObject([{ provider: 'Codex', account: null }]);
   });

@@ -2,13 +2,6 @@ import type { SettingsSearchItem } from './search';
 
 export const SKILLS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   {
-    id: 'skills.mcp',
-    page: 'skills.installed',
-    titleKey: 'settings.skills.sidebar.mcpSkills',
-    descriptionKey: 'settings.skills.sidebar.mcpSkillsInfo',
-    keywords: ['mcp', 'mcp skills', 'server skills', 'experimental'],
-  },
-  {
     id: 'skills.create',
     page: 'skills.installed',
     titleKey: 'settings.skills.page.title.newSkill',

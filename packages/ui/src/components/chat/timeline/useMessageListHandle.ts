@@ -1,20 +1,17 @@
 import React from 'react';
-import type { LegendListRef } from '@legendapp/list/react';
+import type { TimelineListHandle } from '@/hooks/useChatTimelineScroll';
 
-import { uiPageMessageId } from '../lib/turns/liveActivity';
 import { isReasoningRevealTarget } from '../search/reasoningReveal';
 import {
     captureMessageViewportAnchor,
     type MessageViewportAnchor,
     type ViewportAnchorAlignment,
 } from '../lib/scroll/messageViewportAnchor';
-import type { useTurnRecords } from '../hooks/useTurnRecords';
 import type { ChatMessageEntry } from '../lib/turns/types';
 import type { MessageListHandle, RenderEntry, RenderRow } from './types';
+import type { UnreadReplyRow } from '../lib/turns/unreadReply';
 import type { useTimelineRowIndexes } from './useTimelineRowIndexes';
 import { useNavigationSettle } from './useNavigationSettle';
-
-type TurnProjection = ReturnType<typeof useTurnRecords>['projection'];
 
 export const useMessageListHandle = (
     ref: React.ForwardedRef<MessageListHandle>,
@@ -24,20 +21,18 @@ export const useMessageListHandle = (
         rows,
         allEntries,
         messages,
-        projection,
-        defaultActivityExpanded,
         indexes,
         expandTurnActivity,
+        unreadReply,
     }: {
         sessionKey: string;
-        listRef: React.MutableRefObject<LegendListRef | null>;
+        listRef: React.RefObject<TimelineListHandle | null>;
         rows: readonly RenderRow[];
         allEntries: readonly RenderEntry[];
         messages: readonly ChatMessageEntry[];
-        projection: TurnProjection;
-        defaultActivityExpanded: boolean;
         indexes: ReturnType<typeof useTimelineRowIndexes>;
         expandTurnActivity: (turnId: string) => boolean;
+        unreadReply: UnreadReplyRow | null;
     },
 ) => {
     const { messageIndexMap, turnIndexMap, rowIndexByKey, foldKeysByMessageId, turnByAssistantMessageId } = indexes;
@@ -46,16 +41,16 @@ export const useMessageListHandle = (
         return listRef.current?.getScrollableNode() ?? null;
     }, [listRef]);
 
-    const committedTimelineRef = React.useRef({ projection, defaultActivityExpanded, allEntries, rows });
+    const committedTimelineRef = React.useRef({ allEntries, rows });
     const [timelineListeners] = React.useState(() => new Set<() => void>());
     React.useLayoutEffect(() => {
-        committedTimelineRef.current = { projection, defaultActivityExpanded, allEntries, rows };
+        committedTimelineRef.current = { allEntries, rows };
         for (const listener of timelineListeners) listener();
-    }, [projection, defaultActivityExpanded, allEntries, rows, messages, timelineListeners]);
+    }, [allEntries, rows, messages, timelineListeners]);
 
     const anchorRowIndex = React.useCallback((anchor: MessageViewportAnchor): number | undefined => {
-        if (anchor.kept) return rowIndexByKey.get(anchor.kept.row);
-        return (anchor.slice ? rowIndexByKey.get(`step:${anchor.messageId}:${anchor.slice}`) : undefined)
+        return (anchor.rowKey === undefined ? undefined : rowIndexByKey.get(anchor.rowKey))
+            ?? (anchor.slice ? rowIndexByKey.get(`step:${anchor.messageId}:${anchor.slice}`) : undefined)
             ?? messageIndexMap.get(anchor.messageId);
     }, [messageIndexMap, rowIndexByKey]);
 
@@ -77,13 +72,14 @@ export const useMessageListHandle = (
             const reasoning = container.querySelector<HTMLElement>(`[data-reasoning-message-id="${messageId}"]:has(> [aria-expanded])`);
             if (reasoning) return reasoning;
         }
-        return container.querySelector(`[data-message-id="${messageId}"]:not([data-message-slice])`);
+        return container.querySelector(`[data-message-id="${messageId}"]:not([data-message-slice])`)
+            ?? container.querySelector(`[data-folded-message-id="${messageId}"]`)
+            ?? container.querySelector(`[data-reasoning-block-id="notice:${CSS.escape(messageId)}"]`);
     }, [resolveScrollContainer]);
 
     const findAnchorElement = React.useCallback((anchor: MessageViewportAnchor): HTMLElement | null => {
-        if (anchor.kept) {
-            return resolveScrollContainer()?.querySelector<HTMLElement>(`[data-message-hoisted="${CSS.escape(anchor.kept.partId)}"]`) ?? null;
-        }
+        const row = anchor.rowKey === undefined ? null : resolveScrollContainer()?.querySelector<HTMLElement>(`[data-list-row="${CSS.escape(anchor.rowKey)}"]`);
+        if (row) return row;
         return anchor.slice && rowIndexByKey.has(`step:${anchor.messageId}:${anchor.slice}`)
             ? resolveScrollContainer()?.querySelector<HTMLElement>(`[data-message-id="${anchor.messageId}"][data-message-slice="${anchor.slice}"]`) ?? null
             : findMessageElement(anchor.messageId);
@@ -129,14 +125,13 @@ export const useMessageListHandle = (
         if (index === undefined || !container) {
             return 'missing';
         }
-        if (!anchor.kept && revealFoldedMessage(anchor.messageId)) {
+        if (anchor.rowKey === undefined && revealFoldedMessage(anchor.messageId)) {
             scrollHistoryIndexIntoView(index);
             return 'moved';
         }
 
         const element = findAnchorElement(anchor);
         if (!element) {
-            if (anchor.kept && container.querySelector(`[data-row-key="${CSS.escape(anchor.kept.row)}"]`)) return 'missing';
             return scrollHistoryIndexIntoView(index) ? 'moved' : 'missing';
         }
         const delta = element.getBoundingClientRect().top
@@ -156,19 +151,6 @@ export const useMessageListHandle = (
         }
 
         const handle: MessageListHandle = {
-            resolveUiPageMessageId: (messageId, partId) => {
-                const { projection: current, defaultActivityExpanded: expanded } = committedTimelineRef.current;
-                const turnId = current.indexes.messageToTurnId.get(messageId);
-                const turn = turnId ? current.indexes.turnById.get(turnId) : undefined;
-                return uiPageMessageId(turn, expanded, messageId, partId);
-            },
-            scrollToUiPageRow: (messageId) => {
-                const turnId = committedTimelineRef.current.projection.indexes.messageToTurnId.get(messageId);
-                const index = turnId ? rowIndexByKey.get(`pages:${turnId}`) : undefined;
-                if (index === undefined) return false;
-                cancelNavigationRef.current?.();
-                return scrollHistoryIndexIntoView(index);
-            },
             scrollToTurnId: (turnId: string, options?: { behavior?: ScrollBehavior }) => {
                 cancelNavigationRef.current?.();
                 const behavior = options?.behavior ?? 'auto';
@@ -211,7 +193,7 @@ export const useMessageListHandle = (
                 if (didScroll && behavior !== 'smooth') {
                     const target = options?.instructionId;
                     settleNavigationTarget(() => target
-                        ? resolveScrollContainer()?.querySelector<HTMLElement>(`[data-instruction-id="${CSS.escape(target)}"]`) ?? null
+                        ? resolveScrollContainer()?.querySelector<HTMLElement>(`[data-instruction-id="${CSS.escape(target)}"], [data-reasoning-block-id="${CSS.escape(target)}"]`) ?? null
                         : findMessageElement(messageId), 50);
                 }
                 return didScroll;
@@ -232,6 +214,11 @@ export const useMessageListHandle = (
 
             alignViewportAnchor,
 
+            unreadReplyStart: () => {
+                const index = unreadReply ? rowIndexByKey.get(unreadReply.rowKey) : undefined;
+                return unreadReply && index !== undefined ? { anchor: unreadReply, index } : null;
+            },
+
             hasMessageRow: (messageId) => messageIndexMap.has(messageId),
 
             scrollToBottom: () => {
@@ -249,7 +236,19 @@ export const useMessageListHandle = (
                 const list = listRef.current;
                 if (!list) return null;
                 const { allEntries: entries, rows: currentRows } = committedTimelineRef.current;
-                return { entries, rows: currentRows, state: list.getState() };
+                const state = list.getState();
+                return {
+                    entries,
+                    rows: currentRows,
+                    state: {
+                        indexByKey: (key) => rowIndexByKey.get(key),
+                        positionAtIndex: (index) => state.positionAtIndex(index) ?? Number.NaN,
+                        sizeAtIndex: state.sizeAtIndex,
+                        listen: (type, listener) => type === 'totalSize' && state.listen
+                            ? state.listen(type, listener)
+                            : () => {},
+                    },
+                };
             },
             subscribeTimelineLayout: (listener) => {
                 timelineListeners.add(listener);
@@ -271,5 +270,5 @@ export const useMessageListHandle = (
         return () => {
             if (objectRef.current === handle) objectRef.current = null;
         };
-    }, [alignViewportAnchor, cancelNavigationRef, findAnchorElement, findMessageElement, listRef, messageIndexMap, resolveScrollContainer, revealFoldedMessage, rowIndexByKey, scrollHistoryIndexIntoView, scrollMessageElementIntoView, settleNavigationTarget, timelineListeners, turnIndexMap, ref]);
+    }, [alignViewportAnchor, cancelNavigationRef, findAnchorElement, findMessageElement, listRef, messageIndexMap, resolveScrollContainer, revealFoldedMessage, rowIndexByKey, scrollHistoryIndexIntoView, scrollMessageElementIntoView, settleNavigationTarget, timelineListeners, turnIndexMap, unreadReply, ref]);
 };

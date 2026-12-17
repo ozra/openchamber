@@ -19,6 +19,11 @@ to [review](../review/DOCUMENTATION.md).
   so parent selection clearing cannot change the comment's destination.
 - Drafts match their diff origin as well as their path. A pull request's lines
   and the working file's lines can differ at the same path.
+- A Walkthrough can update an old Git-escaped draft label only for an exact
+  commit and a unique mapping in that diff, within the draft's worktree and
+  session. An ambiguous label remains in the composer without a file link.
+  Diff viewers match new drafts by file identity before reanchoring;
+  an escaped legacy label alone cannot identify a literal pathname.
 - A comparison comment reopens in its diff, never the file on disk:
   `useOpenCommentSource` hands commit, branch and change-request origins to the
   git tab (`openCommentLocation`) or the phone's Changes as one
@@ -66,7 +71,11 @@ to [review](../review/DOCUMENTATION.md).
   copy nearest its old place; once the quoted text is gone, the field keeps
   its last place and no highlight.
 - Pressing the open field's suggestion list or its editor's scrollbar keeps the
-  field open; any other press outside the field closes it.
+  field open; any other press outside the field closes it only while the field
+  is empty. Once the user has typed a comment, outside clicks leave the floating
+  field open and a close button appears on the pill's top-start corner so
+  explicit close and Escape discard it without shifting controls or narrowing
+  the text area.
 - A selection whose ends are both off screen still offers Comment, anchored
   at the top of the screen.
 - The open comment field is placed by its own measured size inside the

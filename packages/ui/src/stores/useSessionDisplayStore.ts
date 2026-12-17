@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { getSettingsSurface } from '@/lib/settings/surface';
 import { getRuntimeKey, isTransientRuntimeKey, subscribeRuntimeEndpointWillChange } from '@/lib/runtime-switch';
+import { isCapacitorApp } from '@/lib/platform';
 import type { SettingsSurface } from '@/lib/settings/registry';
 import {
   clampSessionBatchSize,
@@ -36,6 +37,8 @@ type SessionDisplayStore = {
   keepPinnedInPlace: boolean;
   setKeepPinnedInPlace: (keep: boolean) => void;
   pinnedInWork: boolean;
+  splitByComputer: boolean;
+  setSplitByComputer: (split: boolean) => void;
   sessionBatchSize: number | null;
   setSessionBatchSize: (size: number) => void;
   animatedActivityIndicators: boolean;
@@ -47,6 +50,9 @@ type SessionDisplayStore = {
   showArchiveButton: boolean;
   setShowArchiveButton: (show: boolean) => void;
   showSubagentSessions: boolean;
+  showOtherMachines: boolean;
+  showOtherMachinesOwner: string | null;
+  setShowOtherMachines: (show: boolean) => void;
   worktreeNameByBranch: boolean;
   sections: SidebarSectionEntry[];
   pinLists: SidebarPinList[];
@@ -116,6 +122,10 @@ export const resolveSidebarGrouping = (
 ): ListSessionGrouping => state.sidebarGrouping
   ?? (state.sidebarViewMode === 'timeline' && state.listSessionGrouping === 'time' ? 'time' : 'project');
 
+export const isSplitByComputer = (
+  state: Pick<SessionDisplayStore, 'splitByComputer' | 'projectDisplayMode' | 'sidebarGrouping' | 'sidebarViewMode' | 'listSessionGrouping'>,
+): boolean => state.splitByComputer && (state.projectDisplayMode === 'all' || isCapacitorApp()) && resolveSidebarGrouping(state) === 'project';
+
 export const useSessionDisplayStore = create<SessionDisplayStore>()(
   persist(
     (set) => ({
@@ -136,6 +146,8 @@ export const useSessionDisplayStore = create<SessionDisplayStore>()(
       keepPinnedInPlace: true,
       setKeepPinnedInPlace: (keep) => set({ keepPinnedInPlace: keep }),
       pinnedInWork: false,
+      splitByComputer: false,
+      setSplitByComputer: (split) => set({ splitByComputer: split }),
       sessionBatchSize: null,
       setSessionBatchSize: (size) => set({ sessionBatchSize: clampSessionBatchSize(size) }),
       showChatsSection: true,
@@ -145,6 +157,12 @@ export const useSessionDisplayStore = create<SessionDisplayStore>()(
       showPinnedSection: true,
       detailedZoneRows: getSettingsSurface() === 'mobile',
       showSubagentSessions: true,
+      showOtherMachines: true,
+      showOtherMachinesOwner: null,
+      setShowOtherMachines: (showOtherMachines) => set({
+        showOtherMachines,
+        showOtherMachinesOwner: showOtherMachines ? null : getRuntimeKey(),
+      }),
       worktreeNameByBranch: false,
       sections: [...DEFAULT_SIDEBAR_SECTIONS],
       pinLists: [],

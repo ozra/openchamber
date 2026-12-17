@@ -13,7 +13,7 @@ import {
   writeWarmingDuration,
   compactionUpdateSchema,
   writeCompactionSettings,
-  writeMcpSkillsEnabled,
+  writeExperimentalFlag,
   skillSwitchRequestSchema,
   writeSkillDisabled,
   fromAgentEntity,
@@ -613,14 +613,14 @@ describe('session warming', () => {
   });
 });
 
-describe('MCP skills flag', () => {
-  it('sets experimental.mcp_skills on and off, keeping the other experimental keys', () => {
+describe('experimental flags', () => {
+  it('sets experimental.mcp_apps on and off, keeping the other experimental keys', () => {
     const config = { experimental: { todo: true } };
-    expect(writeMcpSkillsEnabled(config, true)).toBe(true);
-    expect(config).toEqual({ experimental: { todo: true, mcp_skills: true } });
-    expect(writeMcpSkillsEnabled(config, true)).toBe(false);
-    expect(writeMcpSkillsEnabled(config, false)).toBe(true);
-    expect(config).toEqual({ experimental: { todo: true, mcp_skills: false } });
+    expect(writeExperimentalFlag(config, 'mcp_apps', true)).toBe(true);
+    expect(config).toEqual({ experimental: { todo: true, mcp_apps: true } });
+    expect(writeExperimentalFlag(config, 'mcp_apps', true)).toBe(false);
+    expect(writeExperimentalFlag(config, 'mcp_apps', false)).toBe(true);
+    expect(config).toEqual({ experimental: { todo: true, mcp_apps: false } });
   });
 });
 

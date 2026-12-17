@@ -28,6 +28,7 @@ export const MobileSwipeActionsRow: React.FC<{
   sessionId?: string;
   className?: string;
   contentClassName?: string;
+  sessionActivity?: 'busy' | 'waiting' | 'failed' | 'idle';
   children: React.ReactNode;
 }> = ({
   actionsWidth,
@@ -38,6 +39,7 @@ export const MobileSwipeActionsRow: React.FC<{
   sessionId,
   className,
   contentClassName = 'relative flex w-full items-center bg-background',
+  sessionActivity,
   children,
 }) => {
   const { direction } = useI18n();
@@ -110,7 +112,7 @@ export const MobileSwipeActionsRow: React.FC<{
       <div ref={actionsRef} className="absolute inset-y-0 inset-s-0 flex items-stretch" style={{ width: actionsWidth }} aria-hidden={!revealed}>
         {actions}
       </div>
-      <div ref={contentRef} className={`${contentClassName} rounded-[inherit]`} onTransitionEnd={handleTransitionEnd} onTransitionCancel={handleTransitionEnd}>
+      <div ref={contentRef} className={`${contentClassName} rounded-[inherit]`} data-theme-part={sessionActivity ? 'session-row' : undefined} data-session-activity={sessionActivity} aria-current={sessionActivity && dataActiveSession ? 'page' : undefined} onTransitionEnd={handleTransitionEnd} onTransitionCancel={handleTransitionEnd}>
         {children}
       </div>
     </div>

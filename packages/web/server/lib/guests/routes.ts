@@ -12,7 +12,6 @@ import { hasErrorCode, hasErrorMessage, hasErrorName, hasStatusCode, isString } 
 import { isRecord } from '../shared/object-guards.js';
 
 import {
-  GUEST_CAPABILITIES,
   GUEST_GENERATE_OUTPUT_TOKENS_MAX,
   GUEST_GENERATE_PROMPT_MAX,
   GUEST_GENERATE_SYSTEM_MAX,
@@ -24,6 +23,7 @@ import {
   isGuestRequestPath,
   requestedGuestCapabilities,
   resolveIntegrationAuth,
+  resolveOpenCodePluginEntry,
 } from '@openchamber/sdk';
 
 import {
@@ -43,19 +43,24 @@ import { guestMarks, mayGuestShowMarks } from './marks.js';
 import { createGuestPackageWatch } from './package-watch.js';
 import { runGuestFileOperation } from './files.js';
 import { createGuestFrameGrants } from './frame-grants.js';
+import { registerGuestWorkflowReads } from './workflow-reads.js';
 import { injectGuestAssetTokens, parseGuestUrlToken } from './html-tokens.js';
 import { injectGuestDocumentStyles } from './html-styles.js';
 import { installGuest, installGuestFromZipBuffer, parseInstallRequest, uninstallGuest } from './install.js';
-import { enterpriseBlockedCapabilities } from './enterprise.js';
 import { resolveOpenCodePluginFolder } from './opencode-plugin.js';
+import { guestPluginOptionsPersistPath } from './opencode-plugin-options.js';
+import { registerGuestOpenCodePluginRoutes } from './opencode-plugin-routes.js';
+import type { PluginSecretVault } from './plugin-secret-vault.js';
 import { themedLogoSvg } from '../appearance/provider-logo-routes.js';
 import { guestUploadMaxBytes, readGuestUploadBody } from './upload.js';
 import { withGuestUpdate } from './updates.js';
 import { registerGuestUpdateRoutes } from './update-routes.js';
+import { registerGuestServiceTransferRoute, sendServiceRequestFailure, withRequesterLocale } from './service-transfer-routes.js';
 import type { GuestUpdateErrorResponse } from './update-routes.js';
 import type { GuestGitAccounts } from './clone.js';
-import { extensionsPersistPath, readExtensionStore, setCapabilityGrants } from './persist.js';
-import { guestGrantScope, sameCredentialTarget } from './grant-scope.js';
+import { extensionsPersistPath, readExtensionStore } from './persist.js';
+import { sameCredentialTarget } from './grant-scope.js';
+import { capabilityGrantSchema, recordGuestCapabilityGrants } from './capability-approval.js';
 import { dropGuestTokens, forgetGuestAuth, getGuestAuth, guestAuthPersistPath, patchGuestAuth, readGuestAuthStore } from './auth-store.js';
 import {
   disconnectHostGuest,
@@ -98,10 +103,6 @@ const clientBodySchema = z.object({
 const tokenBodySchema = z.object({
   token: z.string().trim().min(1).max(800),
   username: z.string().trim().max(200).optional(),
-});
-
-const capabilityGrantSchema = z.object({
-  granted: z.array(z.enum(GUEST_CAPABILITIES)).max(GUEST_CAPABILITIES.length),
 });
 
 const requestBodySchema = z.object({
@@ -249,17 +250,21 @@ export type GuestRoutesOptions = {
   onGuestDeactivated?: (event: GuestDeactivation) => void;
   onGuestActivated?: (event: { guestId: string }) => void;
   onGuestsChanged?: () => void;
+  onPluginOptionsChanged?: (guestId: string) => void;
   watchFolderInstalls?: boolean;
   surfaceViewerHeaders?: (guestId: string, viewerId: string) => Record<string, string> | null;
   trackers?: TrackerRegistry | null;
+  pluginSecretVault?: PluginSecretVault | undefined;
   opencodePlugins?: {
     delivery: () => string;
+    supportsSecrets?: (() => boolean | null) | undefined;
     readGlobalEntries: () => { path: string; targets: string[] };
     addGlobalEntry: (directory: string) => { path: string; added: boolean };
+    refreshManagedConfig?: (() => Promise<{ updated: boolean }>) | undefined;
   };
-  marks?: typeof guestMarks;
+  marks?: typeof guestMarks; guestNotifier?: Parameters<typeof registerGuestAvailabilityRoutes>[1]['guestNotifier'];
+  workflowReads?: Omit<Parameters<typeof registerGuestWorkflowReads>[1], 'loadGuest'> | undefined;
 };
-
 export const registerGuestRoutes = (app: Application, {
   openchamberDataDir,
   openchamberVersion,
@@ -270,6 +275,7 @@ export const registerGuestRoutes = (app: Application, {
   onGuestDeactivated = async () => false,
   onGuestActivated = async () => undefined,
   onGuestsChanged = () => undefined,
+  onPluginOptionsChanged = () => undefined,
   watchFolderInstalls = false,
   surfaceViewerHeaders = () => null,
   trackers = null,
@@ -278,10 +284,12 @@ export const registerGuestRoutes = (app: Application, {
     readGlobalEntries: () => ({ path: '', targets: [] }),
     addGlobalEntry: () => { throw new Error('No global OpenCode config here.'); },
   },
-  marks = guestMarks,
+  pluginSecretVault,
+  marks = guestMarks, guestNotifier = null, workflowReads,
 }: GuestRoutesOptions) => {
   const persistPath = extensionsPersistPath(openchamberDataDir);
   const authPath = guestAuthPersistPath(openchamberDataDir);
+  const pluginOptionsPath = guestPluginOptionsPersistPath(openchamberDataDir);
   const frameGrants = createGuestFrameGrants();
   const installOptions = () => ({ openchamberVersion, gitBinary: resolveGitBinaryForSpawn(), gitAccounts });
 
@@ -341,14 +349,13 @@ export const registerGuestRoutes = (app: Application, {
     })
     : null;
   void packageWatch?.sync();
-
   const loadGuest = async (id: string | undefined) => {
     if (!isGuestPanelId(id)) {
       return null;
     }
     return findInstalledGuest(id, persistPath);
   };
-
+  if (workflowReads) registerGuestWorkflowReads(app, { ...workflowReads, loadGuest });
   app.post('/api/guests/mentions/search', json16, async (req, res) => {
     const body = isRecord(req.body) ? req.body : {};
     const query = isString(body.query) ? body.query.slice(0, 200) : '';
@@ -395,7 +402,7 @@ export const registerGuestRoutes = (app: Application, {
 
   const describeOpenCodePlugins = async (guests: InstalledGuest[]) => {
     const delivery = opencodePlugins.delivery();
-    const withPlugin = guests.filter((guest): guest is InstalledGuest & { opencodePlugin: string } => !!guest.opencodePlugin);
+    const withPlugin = guests.filter((guest): guest is InstalledGuest & { opencodePlugin: NonNullable<InstalledGuest['opencodePlugin']> } => !!guest.opencodePlugin);
     if (withPlugin.length === 0) return { delivery, globalConfigPath: null, inGlobalConfig: [] };
     let globalEntries;
     try {
@@ -407,7 +414,8 @@ export const registerGuestRoutes = (app: Application, {
     const { path: globalConfigPath, targets } = globalEntries;
     const inGlobalConfig = [];
     for (const guest of withPlugin) {
-      const directory = await resolveOpenCodePluginFolder(fs, guest.packageRoot, guest.opencodePlugin);
+      const entry = resolveOpenCodePluginEntry(guest.opencodePlugin);
+      const directory = entry ? await resolveOpenCodePluginFolder(fs, guest.packageRoot, entry) : null;
       if (directory && targets.includes(directory)) inGlobalConfig.push(guest.id);
     }
     return { delivery, globalConfigPath, inGlobalConfig };
@@ -437,57 +445,13 @@ export const registerGuestRoutes = (app: Application, {
     }
   });
 
-  const pluginRefusal = (guest: InstalledGuest) => {
-    if (guest.enterpriseBlocked?.includes('opencodePlugin')) return { status: 403, body: { error: 'enterprise-mode' } };
-    const approved = requestedGuestCapabilities(guest).every((capability) => guest.capabilityGrants.includes(capability));
-    if (guest.enabled === false || !approved || !guest.capabilityGrants.includes('opencodePlugin')) {
-      return { status: 409, body: { error: 'inactive' } };
-    }
-    return null;
-  };
-
-  app.post('/api/guests/:id/opencode-plugin/global-config', async (req, res) => {
-    try {
-      const guest = await loadGuest(req.params.id);
-      if (!guest) return res.status(404).json({ error: 'not-found' });
-      if (!guest.opencodePlugin) return res.status(404).json({ error: 'no-plugin' });
-      const refused = pluginRefusal(guest);
-      if (refused) {
-        return res.status(refused.status).json(refused.body);
-      }
-      const delivery = opencodePlugins.delivery();
-      if (delivery !== 'restart' && delivery !== 'none') {
-        return res.status(409).json({ error: 'not-needed', delivery });
-      }
-      const directory = await resolveOpenCodePluginFolder(fs, guest.packageRoot, guest.opencodePlugin);
-      if (!directory) {
-        return res.status(409).json({ error: 'plugin-missing' });
-      }
-      const current = await loadGuest(guest.id);
-      if (!current) return res.status(404).json({ error: 'not-found' });
-      if (!current.opencodePlugin) return res.status(404).json({ error: 'no-plugin' });
-      const refusedNow = pluginRefusal(current);
-      if (refusedNow) {
-        return res.status(refusedNow.status).json(refusedNow.body);
-      }
-      if (enterpriseBlockedCapabilities(current, { source: current.source, gitUrl: current.gitOrigin?.url }).includes('opencodePlugin')) {
-        return res.status(403).json({ error: 'enterprise-mode' });
-      }
-      let written;
-      try {
-        written = opencodePlugins.addGlobalEntry(directory);
-      } catch (error) {
-        if (hasErrorCode(error) && error.code === 'CONFIG_INVALID') {
-          return res.status(409).json({ error: 'config-invalid', message: hasErrorMessage(error) ? error.message : undefined });
-        }
-        throw error;
-      }
-      if (written.added) announce();
-      res.json({ path: written.path });
-    } catch (error) {
-      console.error('Failed to add an extension plugin to the global OpenCode config:', error);
-      res.status(500).json({ error: 'write-failed', message: (hasErrorMessage(error) ? error.message : undefined) ?? 'Failed to write the OpenCode config.' });
-    }
+  registerGuestOpenCodePluginRoutes(app, {
+    pluginOptionsPath,
+    pluginSecretVault,
+    loadGuest,
+    announce,
+    onPluginOptionsChanged,
+    opencodePlugins,
   });
 
   app.post<JsonValue | undefined>('/api/guests', json16, async (req, res) => {
@@ -535,7 +499,7 @@ export const registerGuestRoutes = (app: Application, {
         return res.status(404).json({ error: 'not-found' });
       }
       const removed = await loadGuest(id);
-      const result = await uninstallGuest(id, persistPath);
+      const result = await uninstallGuest(id, persistPath, { pluginSecretVault });
       if (!result.ok) {
         const status = result.code === 'bundled' ? 400 : 404;
         return res.status(status).json({ error: result.code });
@@ -795,18 +759,16 @@ export const registerGuestRoutes = (app: Application, {
         path: parsed.data.path,
         query: parsed.data.query,
         body: parsed.data.body,
-        headers: parsed.data.viewerId ? surfaceViewerHeaders(guest.id, parsed.data.viewerId) ?? undefined : undefined,
+        headers: withRequesterLocale(req, parsed.data.viewerId ? surfaceViewerHeaders(guest.id, parsed.data.viewerId) ?? undefined : undefined),
       });
       res.json(result);
     } catch (error) {
-      if (error instanceof GuestServiceError) {
-        const status = ['SERVICE_FAILED', 'REQUEST_FAILED', 'RESPONSE_TOO_LARGE'].includes(error.code) ? 502 : 400;
-        return res.status(status).json({ error: error.code, message: error.message });
-      }
+      if (error instanceof GuestServiceError) return sendServiceRequestFailure(res, error);
       console.error('Failed to proxy guest service request:', error);
       res.status(500).json({ error: 'Failed to proxy guest service request' });
     }
   });
+  registerGuestServiceTransferRoute(app, { persistPath, panelIdleStopMs: PANEL_SERVICE_IDLE_MS, loadGuest, surfaceViewerHeaders });
 
   app.post('/api/guests/:id/storage', json80, async (req, res) => {
     const parsed = guestStorageRequestSchema.safeParse(req.body);
@@ -949,19 +911,12 @@ export const registerGuestRoutes = (app: Application, {
       if (!parsed.success) {
         return res.status(400).json({ error: 'invalid-request' });
       }
-      const requested = requestedGuestCapabilities(guest);
       const granted = parsed.data.granted;
-      if (guest.enterpriseBlocked?.some((capability) => granted.includes(capability))) {
-        return res.status(403).json({ error: 'enterprise-mode', capabilities: guest.enterpriseBlocked });
+      const recorded = await recordGuestCapabilityGrants(persistPath, guest.id, granted, { urlSchemes: parsed.data.urlSchemes });
+      if (!recorded.ok) {
+        return res.status(recorded.status).json(recorded.body);
       }
-      const matchesRequest = granted.length === requested.length && requested.every((capability) => granted.includes(capability));
-      if (granted.length > 0 && !matchesRequest) {
-        return res.status(400).json({ error: 'invalid-request' });
-      }
-      const scope = guestGrantScope(guest);
-      const store = await readExtensionStore(persistPath);
-      const previousScope = store.capabilityScopes?.[guest.id];
-      await setCapabilityGrants(guest.id, persistPath, granted, granted.length > 0 ? scope : null);
+      const { scope, previousScope } = recorded;
       if (granted.length === 0) {
         await stopGuestService(guest.id);
         await deactivated({ guestId: guest.id, guestName: guest.name });
@@ -982,7 +937,7 @@ export const registerGuestRoutes = (app: Application, {
     }
   });
 
-  registerGuestAvailabilityRoutes(app, { persistPath, loadGuest, activated, deactivated, announce });
+  registerGuestAvailabilityRoutes(app, { persistPath, loadGuest, activated, deactivated, announce, guestNotifier });
 
   app.put('/api/guests/:id/service/sockets', json16, async (req, res) => {
     try {

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // The pre-commit gate for agent work: type-check, lint, dead code, a ratchet
-// over the files the change touches, and a size limit on them.
+// over the files the change touches, and a size limit on them. `--fast` skips
+// dead code, the slow and memory-heavy step, for commits whose full checks run
+// on CI before they land in main.
 //
 // The ratcheted rules (`oxlint.anti-slop.config.ts`) have a backlog older than
 // the rules, so a blanket oxlint run is never clean. The ratchet compares the changed files with their versions at the
@@ -17,7 +19,7 @@
 // The base is where the branch left origin/main, so the comparison covers
 // uncommitted edits and commits not yet in main alike.
 //
-// Usage: bun run check:changed [-- --base <ref>] [-- --ratchet-only]
+// Usage: bun run check:changed [-- --base <ref>] [-- --fast | --ratchet-only]
 // `--ratchet-only` skips workspace type-check, lint and dead code. Server
 // TypeScript lint and declaration pairs still fail outright in that mode.
 
@@ -35,6 +37,8 @@ const LINTABLE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const SIZE_LIMIT = 800;
 const SIZED_FILE = /^packages\/[^/]+\/.*\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const SIZE_EXEMPT = /(\.(test|spec|vitest|fixture|test-support|bench)\.|\/(__tests__|tests?)\/|\/i18n\/messages\/|\.i18n\.ts$|\.d\.ts$|\.generated\.)/;
+// Checked-in SDK example bundles are build output of the `.ts` beside them; `scripts/examples.test.ts` keeps them in step.
+const SIZE_EXEMPT_BUILT = /^packages\/sdk\/examples\/.*\.js$/;
 
 const git = (args) => execFileSync('git', args, {
   cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
@@ -104,7 +108,7 @@ const isTypedConversion = ({ file, basePath, baseLines }) => (
  */
 export const findOversizedGrowth = (sizes) => sizes.filter((size) => {
   const { file, baseLines, currentLines } = size;
-  return SIZED_FILE.test(file) && !SIZE_EXEMPT.test(file) && !isTypedConversion(size)
+  return SIZED_FILE.test(file) && !SIZE_EXEMPT.test(file) && !SIZE_EXEMPT_BUILT.test(file) && !isTypedConversion(size)
     && currentLines > SIZE_LIMIT && (baseLines === null || currentLines > baseLines);
 });
 
@@ -204,6 +208,51 @@ const checkRatchet = (bun, base, files, renames, deleted) => {
   }
 };
 
+const isStringValue = (value) => Object.prototype.toString.call(value) === '[object String]';
+const isPlainObjectValue = (value) => value !== null && Object.prototype.toString.call(value) === '[object Object]';
+
+/**
+ * Runtime entry paths (relative to a package directory) its package.json
+ * publishes for Node resolution: `main` and the root `exports["."]` runtime
+ * conditions. Wildcard subpath exports are not root entries and `types` is not
+ * a runtime entry. Paths are normalized to POSIX and dropped when they escape
+ * the package directory.
+ */
+const primaryEntryRelPaths = (root, dir) => {
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(path.join(root, dir, 'package.json'), 'utf8'));
+  } catch {
+    return [];
+  }
+  const entries = [];
+  if (isStringValue(manifest.main)) entries.push(manifest.main);
+  const collectRuntimeEntries = (value) => {
+    if (isStringValue(value)) {
+      entries.push(value);
+    } else if (Array.isArray(value)) {
+      value.forEach(collectRuntimeEntries);
+    } else if (isPlainObjectValue(value)) {
+      for (const condition of ['default', 'import', 'require', 'node']) {
+        if (Object.hasOwn(value, condition)) collectRuntimeEntries(value[condition]);
+      }
+    }
+  };
+  collectRuntimeEntries(manifest.exports?.['.']);
+
+  const packageAbs = path.resolve(root, dir);
+  const rels = new Set();
+  for (const raw of entries) {
+    const normalized = raw.split('?')[0].split('#')[0].replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!normalized) continue;
+    const relative = path.relative(packageAbs, path.resolve(packageAbs, normalized));
+    const relPosix = relative.split(path.sep).join('/');
+    if (relPosix === '' || relPosix === '..' || relPosix.startsWith('../') || path.isAbsolute(relative)) continue;
+    rels.add(relPosix);
+  }
+  return [...rels];
+};
+
 /**
  * Knip 5.80 applies gitignore patterns to absolute package-entry paths:
  * `*.local` then matches the .local ancestor of an OpenCode worktree.
@@ -230,6 +279,33 @@ export const withKnipSnapshot = (root, analyze) => {
     }
     const packageDirs = new Set(['.', ...files.filter((file) => path.basename(file) === 'package.json').map((file) => path.dirname(file))]);
     for (const dir of packageDirs) {
+      const packageRoot = path.join(root, dir);
+      const snapshotPackage = path.join(snapshot, dir);
+      for (const entryRel of primaryEntryRelPaths(root, dir)) {
+        const entrySource = path.join(packageRoot, entryRel);
+        const entryTarget = path.join(snapshotPackage, entryRel);
+        // A tracked/non-ignored entry (e.g. ui's src/main.tsx) is already staged by
+        // the Git copy loop; skip so a source tree is not recopied without ignore
+        // filtering. Only an entry missing from the snapshot is a build artifact.
+        if (existsSync(entryTarget) || !existsSync(entrySource)) continue;
+        const parentRel = path.dirname(entryRel);
+        if (parentRel === '.') {
+          mkdirSync(path.dirname(entryTarget), { recursive: true });
+          cpSync(entrySource, entryTarget, { mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true });
+          continue;
+        }
+        const sourceDir = path.join(packageRoot, parentRel);
+        const targetDir = path.join(snapshotPackage, parentRel);
+        if (!existsSync(sourceDir)) continue;
+        // A tracked symlink/file can already occupy the target path; remove that
+        // snapshot-only link/file before copying the real directory over it.
+        const targetStat = lstatSync(targetDir, { throwIfNoEntry: false });
+        if (targetStat && !targetStat.isDirectory()) rmSync(targetDir, { force: true });
+        mkdirSync(path.dirname(targetDir), { recursive: true });
+        cpSync(sourceDir, targetDir, { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true });
+      }
+    }
+    for (const dir of packageDirs) {
       const modules = path.join(root, dir, 'node_modules');
       if (existsSync(modules)) {
         const target = path.join(snapshot, dir, 'node_modules');
@@ -254,16 +330,18 @@ const main = () => {
   const argv = process.argv.slice(2);
   const base = readBase(argv);
   const ratchetOnly = argv.includes('--ratchet-only');
+  const fast = argv.includes('--fast');
   const files = listChangedFiles(base);
   const renames = listRenames(base);
   const bun = resolveBunExecutable();
-  console.log(`Base ${base.slice(0, 9)}; ${files.length} changed source file(s).`);
+  console.log(`Base ${base.slice(0, 9)}; ${files.length} changed source file(s)${fast ? '; --fast: no dead code' : ''}.`);
 
   const failed = [];
+  if (!runStep('i18n key parity', bun, ['scripts/check-i18n-keys.mjs'])) failed.push('i18n key parity');
   if (!ratchetOnly) {
     if (!runStep('type-check', bun, ['run', 'type-check'])) failed.push('type-check');
     if (!runStep('lint', bun, ['run', 'lint'])) failed.push('lint');
-    if (!withKnipSnapshot(REPO_ROOT, (cwd) => runStep('dead code', bun, ['run', 'dead-code'], cwd))) failed.push('dead code');
+    if (!fast && !withKnipSnapshot(REPO_ROOT, (cwd) => runStep('dead code', bun, ['run', 'dead-code'], cwd))) failed.push('dead code');
   }
   if (ratchetOnly && !runStep('server TypeScript lint and declaration pairs', bun, ['run', '--cwd', 'packages/web', 'lint:server'])) {
     failed.push('server TypeScript lint and declaration pairs');

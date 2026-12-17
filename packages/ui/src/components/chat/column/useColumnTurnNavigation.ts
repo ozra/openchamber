@@ -1,4 +1,6 @@
 import React from 'react';
+import { isOperatorChildSession } from '@/lib/sessionOperatorChild';
+import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { useChatTurnNavigation } from '../hooks/useChatTurnNavigation';
 import type { useChatSurfaceMode } from '../useChatSurfaceMode';
@@ -8,8 +10,9 @@ import { useKeybind } from '@/hooks/useKeybind';
 import type { MessageListHandle } from '../MessageList';
 import type { TimelineRailMessageTarget } from '../components/timelineRail/TimelineRail';
 import { requestReasoningReveal } from '../search/reasoningReveal';
+import { usePromptRail } from './usePromptRail';
 
-type ColumnTurnNavigation = {
+type ColumnTurnNavigation = ReturnType<typeof usePromptRail> & {
     navigation: ReturnType<typeof useChatTurnNavigation>;
     handlePromptNavigatorSelect: (turnId: string) => void;
     handleTimelineRailSelectMessage: (target: TimelineRailMessageTarget) => void;
@@ -41,10 +44,20 @@ export const useColumnTurnNavigation = ({
 }): ColumnTurnNavigation => {
     const promptNavigatorEnabled = useUIStore((state) => state.promptNavigatorEnabled);
     const chatRailKind = useUIStore((state) => state.chatRailKind);
+    const sessionPromptsAreOwn = useGlobalSessionsStore((state) => (
+        currentSessionId ? isOperatorChildSession(state.entityById.get(currentSessionId)) : false
+    ));
+    const promptRail = usePromptRail({
+        renderedMessages: timelineController.renderedMessages,
+        turnIds: timelineController.turnIds,
+        activeTurnId: timelineController.activeTurnId,
+        sessionPromptsAreOwn,
+    });
     const navigation = useChatTurnNavigation({
         sessionId: currentSessionId,
         turnIds: timelineController.turnIds,
         activeTurnId: timelineController.activeTurnId,
+        promptTurnIds: promptRail.promptTurnIds,
         scrollToTurn: timelineController.scrollToTurn,
         scrollToMessage: timelineController.scrollToMessage,
         resumeToBottom: timelineController.resumeToBottomInstant,
@@ -86,6 +99,7 @@ export const useColumnTurnNavigation = ({
     ));
 
     return {
+        ...promptRail,
         navigation,
         handlePromptNavigatorSelect,
         handleTimelineRailSelectMessage,

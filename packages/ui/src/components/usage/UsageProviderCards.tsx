@@ -6,6 +6,7 @@ import {
   formatPaceAriaLabel,
   formatPaceDelta,
   formatQuotaResetLabel,
+  formatQuotaResetRelative,
   formatQuotaWindowValueLabel,
   resolvePaceTone,
   useQuotaPaceNow,
@@ -13,6 +14,7 @@ import {
 import type { QuotaTone } from '@/lib/quota';
 import { quotaWindowShowsPercent } from '@/lib/quota/utils';
 import { cn } from '@/lib/utils';
+import { useQuotaStore } from '@/stores/useQuotaStore';
 import type { TimeFormatPreference } from '@/stores/useUIStore';
 import type { UsageProviderGroup } from './usageGroups';
 
@@ -31,6 +33,7 @@ export const UsageProviderCards: React.FC<{
   className?: string;
 }> = ({ groups, displayMode, timeFormatPreference, className }) => {
   const { t } = useI18n();
+  const resetDisplay = useQuotaStore((state) => state.resetDisplay);
   const now = useQuotaPaceNow(groups.length > 0);
 
   return (
@@ -74,12 +77,13 @@ export const UsageProviderCards: React.FC<{
                 const paceAria = paceDelta !== null && usedPercent !== null
                   ? formatPaceAriaLabel(t, usedPercent, paceDelta)
                   : undefined;
-                const resetLabel = formatQuotaResetLabel(
-                  row.window.resetAt,
-                  row.window.resetAfterFormatted ?? row.window.resetAtFormatted,
-                  timeFormatPreference,
-                  group.providerId,
-                );
+                const resetLabel = (resetDisplay === 'relative' ? formatQuotaResetRelative(row.window.resetAt, { now }) : null)
+                  ?? formatQuotaResetLabel(
+                    row.window.resetAt,
+                    row.window.resetAfterFormatted ?? row.window.resetAtFormatted,
+                    timeFormatPreference,
+                    group.providerId,
+                  );
                 return (
                   <div key={row.key} className="flex min-w-0 items-baseline justify-between gap-3">
                     <span className="flex min-w-0 flex-1 items-baseline gap-1.5">

@@ -90,8 +90,16 @@ alongside the walkthrough and matches ids to ids. Two implementations of the
 same hash would have to agree byte-for-byte forever, and the first one to drift
 would silently mis-anchor every stop.
 
-An id is `<scope>:<path>:<sha1(header + body)[:8]>`, with a `-2`, `-3`, … suffix
-for byte-identical hunks repeated inside one file.
+An id is `<scope>:<key>:<sha1(header + body)[:8]>`, with a `-2`, `-3`, … suffix
+for byte-identical hunks repeated inside one file. The key is git's text for the
+file's name (`caf\303\251.ts` for `café.ts`, see `../git/DOCUMENTATION.md`).
+Each hunk also carries it as `fileKey`, and the panel groups a file's hunks and
+counts the files of a step by it, because two files can show the same name.
+
+The optional `legacyPath` records the earlier parser's exact spelling for
+migration. It is sent only for a readable file with a unique mapping across
+the diff, including files with no hunks. A rename, copy or conflicting
+spelling leaves the earlier record alone.
 
 The model never sees an id. The digest gives every hunk a request-local alias
 (`h1`, `h2`, …), which costs fewer tokens than an id and cannot be plausibly
@@ -276,7 +284,7 @@ blocked walkthrough writes this setting too, so recovering from a refusal never
 silently changes the model behind commit messages.
 
 A settings or `opencode.json` `small_model` override can still name a provider
-with no usable login (neither `auth.json` nor `provider.<id>.options.apiKey`).
+with no usable login (OpenCode's catalog reports the model as not enabled).
 `describeSmallModel` reports that as `hasLogin: false`, readiness refuses with
 `reason: 'no-provider-login'` and omits the unusable model so the panel cannot
 present it as selected, and generation maps the same code to HTTP 401. The UI
@@ -484,7 +492,7 @@ files never reach the model and carry none.
 Opening the panel is a `GET` that runs the whole git pipeline, so it is kept as
 cheap as the data allows:
 
-- Untracked files come from `listUntrackedPaths` (a plain `ls-files`) rather
+- Untracked files come from `listUntrackedPaths` (`ls-files -z`) rather
   than `getStatus`, which also computes ahead/behind, diff stats, and merge
   state — roughly 180ms of work for an answer this module discards.
 - Their diffs go through `getUntrackedDiffs`, which resolves the repository once

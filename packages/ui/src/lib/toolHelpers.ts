@@ -1,12 +1,5 @@
-import {
-  isEditTool,
-  isPatchTool,
-  isShellTool,
-  isSubagentTool,
-  isWriteTool,
-  normalizeToolName,
-  opencodeNamespaceTool,
-} from '@/lib/opencode/tools';
+import { CANCEL_TOOL, CANCEL_TOOL_METADATA } from '@/lib/opencode/cancelTool';
+import { isEditTool, isPatchTool, isShellTool, isSubagentTool, isWriteTool, normalizeToolName, opencodeNamespaceTool } from '@/lib/opencode/tools';
 
 export {
   getFileExtension,
@@ -159,6 +152,8 @@ const TOOL_METADATA: Record<string, ToolMetadata> = {
       { key: 'agent', label: 'Agent', type: 'text' }
     ]
   },
+
+  [CANCEL_TOOL]: { ...CANCEL_TOOL_METADATA, inputFields: [...CANCEL_TOOL_METADATA.inputFields] },
 
   webfetch: {
     displayName: 'Fetch URL',
