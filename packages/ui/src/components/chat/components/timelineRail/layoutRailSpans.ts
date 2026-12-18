@@ -202,11 +202,43 @@ const shrinkLaneOverlaps = (placed: PlacedRailSpan[], metrics: RailMetrics): voi
         if (previous) {
             const room = entry.top - previous.top;
             if (previous.length > room) {
-                const floor = Math.max(previous.length * (1 - OVERLAP_SHRINK_MAX), metrics.spanWidth);
+                const floor = Math.max(previous.length * (1 - OVERLAP_SHRINK_MAX), metrics.spanWidth, metrics.minLength);
                 previous.length = Math.min(previous.length, Math.max(room, floor));
             }
         }
         lastInLane[lane] = entry;
+    }
+};
+
+const orderSpanEdges = (placed: PlacedRailSpan[], height: number, metrics: RailMetrics): void => {
+    if (placed.length < 2 || height <= metrics.minLength) return;
+    const minimumStep = Math.min(metrics.hairline, height - metrics.minLength) / placed.length;
+    const bounds: { latestTop: number; end: number; step: number; pitch: number }[] = [];
+    for (let i = placed.length - 1; i >= 0; i--) {
+        const { top, length } = placed[i];
+        const next = bounds[i + 1];
+        const gap = i > 0 ? top - placed[i - 1].top : 0;
+        const step = Math.min(metrics.hairline, Math.max(minimumStep, gap / 2));
+        const pitch = Math.max(step, Math.min(gap, metrics.minLength));
+        const end = next ? next.end - next.step : height;
+        const shortest = Math.max(metrics.minLength, length * (1 - OVERLAP_SHRINK_MAX));
+        const room = Math.min(end, top + metrics.maxLength) - shortest;
+        const latestTop = next ? Math.min(room, next.latestTop - next.step) : room;
+        bounds[i] = { latestTop, end, step, pitch };
+    }
+
+    for (let i = 0; i < placed.length; i++) {
+        const entry = placed[i];
+        const previous = placed[i - 1];
+        const { latestTop, end, step, pitch } = bounds[i];
+        const earliest = previous ? previous.top + step : entry.top;
+        const preferred = previous ? previous.top + pitch : entry.top;
+        const neededEnd = previous ? previous.top + previous.length + step : 0;
+        const shifted = Math.min(latestTop, Math.max(preferred, neededEnd - entry.length));
+        const localEnd = entry.top + metrics.maxLength;
+        entry.top = Math.min(end - metrics.minLength, Math.max(entry.top, earliest, shifted));
+        const desired = Math.min(entry.length, localEnd - entry.top);
+        entry.length = Math.min(end - entry.top, Math.max(metrics.minLength, desired, neededEnd - entry.top));
     }
 };
 
@@ -266,11 +298,12 @@ export const layoutRailSpans = ({ spans, rows, rowGeometry, contentHeight, railH
         };
     });
     shrinkLaneOverlaps(placed, metrics);
+    orderSpanEdges(placed, railHeight, metrics);
     const anchors: Anchor[] = [{ content: 0, rail: 0 }];
     placed.forEach(({ span, top, length }, index) => {
         anchors.push({ content: located[index].frameY, rail: top, textEnd: span.kind === 'assistant' ? top + length : undefined });
     });
-    anchors.push({ content: contentHeight, rail: end });
+    anchors.push({ content: contentHeight, rail: Math.max(end, placed.at(-1)?.top ?? 0) });
     return { placed, toRail: interpolate(anchors) };
 };
 

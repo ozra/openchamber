@@ -15,7 +15,7 @@ The rail owns no transcript data. Rows and their positions come from `MessageLis
 ## Invariants
 
 - The frame maps each rendered row's start to its first painted span. The frame and pointer targets use the same painted tops, even when a collapsed header represents many calls.
-- Spans come from the rows the list renders, in list order, so span tops only grow. `findRailSpanAt` depends on that; placement clamps against a fixed bound to keep it true at the rail's end.
+- Both the top and bottom of each span advance in conversation order across all lanes when the track is taller than one minimum marker. `findRailSpanAt` depends on ordered tops. Very dense tracks can place consecutive edges within one device pixel.
 - Every rail size is set in rem (`RAIL_SIZES_REM`) and resolved to px snapped to whole device pixels (`resolveRailMetrics`), so the rail follows the interface size setting like the rest of the UI and its thin gaps stay sharp. Only the offset that clears the overlay scrollbar is px, because the scrollbar is.
 - Every span is at least `minLength` tall, and every point within `hitReach` of a span reaches exactly one span.
 - No empty stretch on the rail is longer than `gapMax`.
@@ -25,7 +25,7 @@ The rail owns no transcript data. Rows and their positions come from `MessageLis
 - A wheel over the rail scrolls Chat, and a pointer never focuses the rail; only the toggle shortcut does, so keys stay with Chat.
 - Spans use the chat label's `conversationColor` or `toolColor` at full opacity. Hover dims the other spans. System records and instructions have solid fills and no overflow dots.
 - A `response` sits in the user lane but jumps to its owning message. It has no answer preview, prompt box or Page Up/Down stop. A completed tool alone is not evidence of a human response.
-- A span that runs into the next span of its lane shrinks by at most 30% and never below its width; the minimum length is the span width.
+- The same-lane overlap pass shrinks a span by at most 30%, respecting both lane width and minimum length. Fitting the track's bottom can trim a span further, down to the minimum length.
 - The rail runs the chat's full height. The transcript and composer reserve space at the end edge (`[data-timeline-rail]` in `typography.css`). On phones the gutter reserves the touch target and scrollbar together.
 - A failed tool call keeps its tool color and gets a dot in `--status-error` beside its span on the end side, opaque at rest, so the kind of call that failed stays readable.
 - Moving the highlight re-renders only the spans it moves between (`RailSpanMark` is memoized; the ring and the dimming are CSS on `aria-selected` and `data-dimmed`).
@@ -37,6 +37,12 @@ The rail owns no transcript data. Rows and their positions come from `MessageLis
 - Map boxes never overlap: prompts are placed first, then each turn's last reply, then the other replies, earlier before later within each group, and a box that collides becomes a dot at its span's position. Prompt boxes sit 2.5rem farther from the rail than reply boxes, both edges, so the map alternates sides like a chat; prompt dots sit farther out than reply dots, as the prompt lane does on the rail.
 
 ## Decisions
+
+### Why a short span can move down or grow
+
+A short prompt after a long reply can start later but finish earlier. After same-lane sizing, a backward pass finds space for each span to move without crowding the next one. It reserves up to one device pixel between edges, using half the local pitch in dense runs and a fractional step for ties. A fixed pixel per marker would squeeze earlier replies when many tools share a short tail.
+
+The forward pass moves a short span into that space and grows it only when moving alone cannot keep the ends in order. It retains up to a marker's minimum length of the original spacing so neighboring short tools stay selectable. Frame anchors and hit testing use the final positions.
 
 ### Why the mobile track captures one pointer
 

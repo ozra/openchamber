@@ -154,15 +154,85 @@ describe('layoutRailSpans', () => {
         expect(placed.map((entry) => entry.overflows)).toEqual([false, true]);
     });
 
-    test('keeps every span on the rail at its minimum length with tops in order', () => {
-        const { placed } = layoutRailSpans({ ...evenRows(80, 10), contentHeight: 800, railHeight: 100 });
+    test('a short prompt after a longer reply ends later and keeps its click target and frame anchor', () => {
+        const layout = layoutRailSpans({
+            spans: [span('ready', 'a', 200), span('go', 'b', 2, 10, 'user'), span('work', 'c', 500, 10, 'tool')],
+            rowGeometry: rows({ a: { top: 0, size: 8 }, b: { top: 8, size: 22 }, c: { top: 30, size: 70 } }),
+            contentHeight: 100, railHeight: 100,
+        });
+        const [reply, prompt] = layout.placed;
+        expect(prompt.top + prompt.length).toBeGreaterThan(reply.top + reply.length);
+        expect(prompt.length).toBeCloseTo(resolveSpanLength(2, metrics));
+        expect(layout.toRail(8)).toBeCloseTo(prompt.top);
+        expect(findAt(layout.placed, prompt.top + prompt.length / 2, 'start')).toBe(1);
+        expect(findAt(layout.placed, reply.top + reply.length / 2, 'center')).toBe(0);
+    });
+
+    test('keeps both edges ordered across lanes even with more spans than pixels', () => {
+        const kinds: RailSpanKind[] = ['user', 'assistant', 'tool', 'reasoning', 'response', 'system', 'delegated'];
+        const input = evenRows(180, 10);
+        input.spans.forEach((entry, i) => {
+            entry.kind = kinds[i % kinds.length];
+            entry.contentChars = i % 2 ? 2 : 10_000;
+        });
+        const { placed } = layoutRailSpans({ ...input, contentHeight: 1800, railHeight: 100 });
         for (let index = 0; index < placed.length; index += 1) {
             const entry = placed[index];
             expect(entry.top + entry.length).toBeLessThanOrEqual(100);
             expect(entry.length).toBeGreaterThanOrEqual(metrics.minLength);
-            if (index > 0) expect(entry.top).toBeGreaterThanOrEqual(placed[index - 1].top);
+            expect(entry.length).toBeLessThanOrEqual(metrics.maxLength);
+            if (index > 0) {
+                const previous = placed[index - 1];
+                expect(entry.top).toBeGreaterThan(previous.top);
+                expect(entry.top + entry.length).toBeGreaterThan(previous.top + previous.length);
+            }
         }
     });
+
+    test('overlapping short mobile markers retain the minimum length even on thinner lanes', () => {
+        const mobile = resolveRailMetrics(16, 1, true);
+        const { placed } = layoutWith({
+            ...evenRows(30, 10), rows: [], contentHeight: 300, railHeight: 60, metrics: mobile,
+        });
+        expect(placed.every(entry => entry.length >= mobile.minLength)).toBe(true);
+    });
+
+    test('a dense tool tail leaves the earlier replies in place', () => {
+        const tops = [
+            ...Array.from({ length: 30 }, (_, i) => 18 * i),
+            ...Array.from({ length: 150 }, (_, i) => 540 + i * 0.4),
+        ];
+        const { placed } = layoutWith({
+            spans: tops.map((_, i) => span(String(i), String(i), i < 30 ? 1000 : 0, 1, i < 30 ? 'assistant' : 'tool')),
+            metrics: resolveRailMetrics(16, 1), rows: [],
+            rowGeometry: key => ({ top: tops[Number(key)] * 100, size: 10 }),
+            contentHeight: 60000, railHeight: 600,
+        });
+        for (let i = 0; i < 30; i++) {
+            expect(placed[i].top).toBeCloseTo(tops[i]);
+            expect(placed[i].length).toBeGreaterThanOrEqual(18);
+        }
+    });
+
+    for (const { tops, promptSize } of [
+        { tops: [0, 8, 18, 23, 35, 47, 59, 71, 83, 95], promptSize: 0 },
+        { tops: [0, 8, 18, 23, 26, 54, 66, 78, 90], promptSize: 10000 },
+    ]) {
+        test(`short tools between a long reply and a ${promptSize} character prompt own their centers`, () => {
+            const kinds: RailSpanKind[] = ['assistant', 'tool', 'tool', 'tool'];
+            const sizes = resolveRailMetrics(16, 1);
+            const { placed } = layoutWith({
+                spans: tops.map((_, i) => span(String(i), String(i), i === 0 ? 10000 : i === 4 ? promptSize : 0, 1, kinds[i] ?? 'user')),
+                metrics: sizes, rows: [],
+                rowGeometry: key => ({ top: tops[Number(key)] * 10, size: 10 }),
+                contentHeight: 1000, railHeight: 100,
+            });
+            for (const i of [1, 2, 3]) {
+                const { top, length } = placed[i];
+                expect(findRailSpanAt(placed, top + length / 2, 'end', sizes)).toBe(i);
+            }
+        });
+    }
 
     test('keeps positions in order when the list reports a stale row above the one before it', () => {
         const { placed } = layoutRailSpans({
@@ -177,10 +247,8 @@ describe('layoutRailSpans', () => {
     });
 
     test('a span running into the next one in its lane shrinks by at most 30% and never below its width', () => {
-        // 1000 characters paint about 21.75 px. a sits at 0 (beside a tool
-        // call at 2), b at 4, c at 22.
         const { placed } = layoutRailSpans({
-            spans: [span('a', 'r1', 1000), span('t', 'r1', 0, 10, 'tool'), span('b', 'r2', 1000), span('c', 'r3', 1000)],
+            spans: [span('a', 'r1', 1000), span('t', 'r1', 100, 10, 'tool'), span('b', 'r2', 1000), span('c', 'r3', 1000)],
             rowGeometry: rows({ r1: { top: 0, size: 4 }, r2: { top: 4, size: 18 }, r3: { top: 22, size: 78 } }),
             contentHeight: 100,
             railHeight: 100,
@@ -194,7 +262,7 @@ describe('layoutRailSpans', () => {
         expect(Math.abs(b.length - (18))).toBeLessThan(0.00001);
         expect(Math.abs(c.length - (full))).toBeLessThan(0.00001);
         // The tool call in its own lane takes nothing away.
-        expect(t.length).toBe(resolveSpanLength(0, metrics));
+        expect(t.length).toBe(resolveSpanLength(100, metrics));
     });
 
     test('leaves out rows the list has not positioned', () => {
