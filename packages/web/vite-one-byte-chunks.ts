@@ -36,6 +36,7 @@ const collectRegexRanges = (node: Rollup.AstNode, ranges: Array<[number, number]
 };
 
 export const escapeRegexLiterals = (code: string): string | null => {
+  if (wideCodeUnits(code) === 0) return code;
   const ranges: Array<[number, number]> = [];
   collectRegexRanges(parseAst(code), ranges);
   ranges.sort((left, right) => left[0] - right[0]);

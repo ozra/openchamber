@@ -141,5 +141,10 @@ When the call is unclear, ask before building. Deciding it silently is the one
 thing that is always wrong.
 
 ## Tickets (makedone)
-Tickets live in `_makedone/`. Read `_makedone/MAKEDONE.md` before working with them.
+Use OCH tickets only for changes to the OpenChamber project. File installation-specific
+configuration, upgrades, deployments and operational troubleshooting in the operator's
+own tracking system. If investigation reveals a software defect, open a separate OCH
+ticket for the defect.
+
+OCH tickets live in `_makedone/`. Read `_makedone/MAKEDONE.md` before working with them.
 Comment headings you write as an agent: `### <YYYY-MM-DD HH:mm UTC> · <agent name> (<model>, <session id>)`. Record what your runtime exposes, omit what it does not, never invent it.

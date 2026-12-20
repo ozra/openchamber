@@ -11,6 +11,15 @@ own their contracts in `project-context/DOCUMENTATION.md` and
 
 ## Invariants
 
+- With "Pick project on new session" enabled, global actions ask before
+  creating a draft. Cancel keeps the previous session and remembered target
+  intact. Only confirmation invokes the same explicit draft path as a project
+  button. The active project is a keyboard highlight, never permission to send.
+  Chat visibility follows the sidebar on this surface.
+- List focus targets the picker list directly so opening it never requests
+  the phone keyboard. Search focus uses the dialog's normal input focus.
+  Both modes keep the same highlighted row and keyboard navigation.
+
 - Directory browsing resolves relative names against the browsed folder because
   the server's working directory can be somewhere else. An absolute path pasted
   after the untouched `~/` prefix remains absolute.

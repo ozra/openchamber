@@ -241,6 +241,10 @@ The Android WebView grants `navigator.wakeLock` without a tap, and the lock show
 
 The shared page already supports project selection through mobile split-page navigation. Reusing it keeps the defaults controls, search anchors and persistence in one place.
 
+### Why the session grid anchors to a tap
+
+The mobile grid centers Open on the tap so a second tap opens the session. Safe area constraints can put a different action under that finger. The grid and its backdrop intercept a quick repeat tap before any action runs. The backdrop sits above the drawer so other outside taps dismiss without selecting another row. The optional linear list keeps tap to open and long press for actions.
+
 ### Why rows clip with `overflow: clip` and not `overflow: hidden`
 
 `styles/mobile.css` rewrites every `.overflow-hidden` element to `overflow-y: auto !important` on a touch layout, so each phone row became a scroll container with its own scroll layer. The detailed row's chevron hung 2 px past the row's box and gave it something to scroll, and the row then swallowed a drag that started on it. `overflow: clip` clips the same way without a scroll box. Browsers without it (iOS 15) keep the `overflow: hidden` fallback, where the row's box fits its content and has nothing to scroll.

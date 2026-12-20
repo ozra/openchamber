@@ -1,5 +1,10 @@
-import { describe, expect, test } from 'vitest';
-import { transformWithEsbuild } from 'vite';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import react from '@vitejs/plugin-react';
+import { describe, expect, test, vi } from 'vitest';
+import { build, transformWithEsbuild } from 'vite';
+import { cacheReactBabel } from './vite-react-babel-cache';
 
 import { escapeRegexLiterals, escapeRemainingWide } from './vite-one-byte-chunks';
 import { dictionaryLocale, localeSliceId, sliceLocale } from './vite-locale-slices';
@@ -8,6 +13,48 @@ import { appStoreModules, shareDocumentShim } from './vite-share-document';
 
 const evaluate = (expression: string) => new Function(`return ${expression}`)();
 const WIDE = /[Ā-\u{10FFFF}]/u;
+
+test('a production build repairs corrupt transforms and invalidates source and toolchain changes', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'babel-build-'));
+  const input = path.join(root, 'entry.ts');
+  const directory = path.join(root, 'babel');
+  const cache = `${directory}-build`;
+  const setup = { plugins: ['babel-plugin-react-compiler'] };
+  const compile = async () => {
+    const result = await build({
+      root, configFile: false, logLevel: 'silent', mode: 'production',
+      plugins: cacheReactBabel(react({ babel: setup }), { root, directory, setup }),
+      build: { write: false, lib: { entry: input, formats: ['es'], fileName: 'entry' } },
+    });
+    const output = Array.isArray(result) ? result[0] : result;
+    if (!('output' in output)) throw new Error('Expected a one-shot build');
+    return output.output[0].code;
+  };
+  try {
+    fs.writeFileSync(path.join(root, 'bun.lock'), 'first');
+    fs.writeFileSync(input, 'export const label = "before";');
+    vi.stubEnv('NODE_ENV', 'development');
+    await compile();
+    expect(fs.existsSync(cache)).toBe(false);
+    vi.stubEnv('NODE_ENV', 'production');
+    const first = await compile();
+    const [entry] = fs.readdirSync(cache);
+    const file = path.join(cache, entry);
+    const valid = fs.readFileSync(file, 'utf8');
+    expect(valid).toContain('before');
+    fs.writeFileSync(file, valid.replace('before', 'broken'));
+    expect(await compile()).toBe(first);
+    expect(fs.readFileSync(file, 'utf8')).toBe(valid);
+    fs.writeFileSync(input, 'export const label = "after";');
+    expect(await compile()).toContain('after');
+    fs.writeFileSync(path.join(root, 'bun.lock'), 'second');
+    expect(await compile()).toContain('after');
+    expect(fs.readdirSync(cache)).toHaveLength(3);
+  } finally {
+    vi.unstubAllEnvs();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 describe('escapeRemainingWide', () => {
   const sameRegExp = (literal: string) => {
@@ -65,6 +112,11 @@ describe('locale slices', () => {
   'zh-CN': { 'a': '自动' },
 };`;
   const featureId = '/repo/packages/ui/src/lib/i18n/messages/routing.i18n.ts';
+
+  test('slicing before TypeScript compilation preserves the const assertion', () => {
+    const source = feature.replace(/};$/, '} as const;');
+    expect(sliceLocale(source, `${featureId}?i18n-locale=uk`)).toBe("export const routingI18n = {uk: { 'a': 'Авто' }} as const;");
+  });
 
   test('a locale dictionary gets only its own locale', () => {
     expect(sliceLocale(feature, `${featureId}?i18n-locale=uk`)).toContain("export const routingI18n = {uk: { 'a': 'Авто' }}");

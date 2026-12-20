@@ -7,6 +7,7 @@ import { useWorktreeBootstrapPending } from '@/hooks/useWorktreeBootstrapPending
 import { formatDirectoryName } from '@/lib/utils';
 import { useGitBranches, useGitStore, useIsGitRepo } from '@/stores/useGitStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
+import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { buildSessionTargetOptions } from '@/sync/session-worktree-contract';
 import {
@@ -313,9 +314,10 @@ export function useDraftTarget(enabled: boolean) {
         [machineNodes, selectedMachineId, t],
     );
 
+    const hideChat = useSessionDisplayStore((state) => state.pickProjectOnNewSession && !state.showChatsSection);
     const visibleProjects = React.useMemo(
-        () => projectsForMachine(machineNodes, selectedMachineId, configuredProjects, chatProject),
-        [chatProject, configuredProjects, machineNodes, selectedMachineId],
+        () => hideChat && !selectedMachineId ? configuredProjects : projectsForMachine(machineNodes, selectedMachineId, configuredProjects, chatProject),
+        [chatProject, configuredProjects, hideChat, machineNodes, selectedMachineId],
     );
 
     const machineRootOptions = React.useMemo(() => {

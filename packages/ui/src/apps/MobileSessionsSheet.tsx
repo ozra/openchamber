@@ -350,7 +350,7 @@ export const MobileSessionsSheet: React.FC<MobileSessionsSheetProps> = ({ open, 
       size="sm"
       aria-label={t('mobile.sessions.newChat')}
       onClick={() => {
-        openNewSessionDraft();
+        openNewSessionDraft({ globalAction: true });
         close();
       }}
       style={{ touchAction: 'manipulation' }}

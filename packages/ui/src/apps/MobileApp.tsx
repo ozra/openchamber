@@ -13,11 +13,8 @@ import { ChatView } from '@/components/views/ChatView';
 import { PlanView } from '@/components/views/PlanView';
 import { NodePlanView } from '@/components/views/NodePlanView';
 import { SettingsView } from '@/components/views/SettingsView';
-import { AppLinkConfirmDialog } from '@/components/chat/AppLinkConfirmDialog';
-import { SnippetQuickCreateDialog } from '@/components/snippets/SnippetQuickCreateDialog';
-import { GlobalQuestionDialogs } from '@/components/layout/GlobalQuestionDialogs';
+import { SharedAppDialogs } from './SharedAppDialogs';
 import { useOnMachineCheckoutReveal } from '@/hooks/useMachineCheckoutNavigation';
-import { OpenCodeTrustDialog } from '@/components/projects/OpenCodeTrustDialog';
 import { SpaceAccessDialog } from '@/components/session/spaces/SpaceAccessDialog';
 import { SpaceActionsSheet, SpaceDeleteDialog } from '@/components/session/spaces/SpaceActions';
 import { SpaceApplyDialog } from '@/components/session/spaces/SpaceApplyDialog';
@@ -1173,10 +1170,7 @@ function MobileAppContent({ apis, hasRuntimeEndpoint }: MobileAppProps & { hasRu
                 switchRuntimeEndpoint({ apiBaseUrl: '', clientToken: null, runtimeKey: MOBILE_DISCONNECTED_RUNTIME_KEY });
                 setConnectionEpoch((value) => value + 1);
               }} />
-              <AppLinkConfirmDialog />
-              <SnippetQuickCreateDialog />
-              <GlobalQuestionDialogs />
-              <OpenCodeTrustDialog />
+              <SharedAppDialogs />
               {isolatedSpacesEnabled ? <><SpaceAccessDialog /><SpaceActionsSheet /><SpaceApplyDialog /><SpaceDeleteDialog /><SpaceSetupOutputDialog /></> : null}
               <MobileToaster />
               <MobileAccountSheets />

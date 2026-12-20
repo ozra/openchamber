@@ -23,6 +23,22 @@ export const SESSION_DEFAULTS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['agent', 'new sessions'],
   },
   {
+    id: 'sessions.pick-project',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.defaults.field.pickProject',
+    descriptionKey: 'settings.openchamber.defaults.field.pickProjectInfo',
+    keywords: ['project picker', 'choose project', 'require project', 'new session', 'chat'],
+    isAvailable: (ctx) => !ctx.isVSCode,
+  },
+  {
+    id: 'sessions.project-picker-focus',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.defaults.field.projectPickerFocus',
+    descriptionKey: 'settings.openchamber.defaults.field.projectPickerFocusInfo',
+    keywords: ['new session', 'autofocus', 'keyboard', 'search', 'list'],
+    isAvailable: (ctx) => !ctx.isVSCode,
+  },
+  {
     id: 'sessions.chats-default-model',
     page: 'sessions',
     titleKey: 'settings.openchamber.defaults.field.chatsDefaultModel',

@@ -88,10 +88,11 @@ export const useMiniChatKeyboardShortcuts = () => {
     },
     new_chat: () => {
       const sessionState = useSessionUIStore.getState();
-      openNewSessionDraft(sessionState.currentSessionId && sessionState.currentSessionDirectory
-        ? { directoryOverride: sessionState.currentSessionDirectory }
-        : undefined);
-      focusChatInput();
+      openNewSessionDraft({
+        globalAction: true,
+        directoryOverride: sessionState.currentSessionId ? sessionState.currentSessionDirectory ?? undefined : undefined,
+      });
+      if (!useSessionUIStore.getState().choosingSessionProject) focusChatInput();
     },
     open_model_selector: () => {
       if (hasActiveBtwComposer()) return false;

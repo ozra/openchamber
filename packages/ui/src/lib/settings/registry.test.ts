@@ -78,6 +78,50 @@ describe('settings registry', () => {
     }
   });
 
+  test('a full read restores missing project picker preferences to the surface defaults', () => {
+    const initial = useSessionDisplayStore.getState();
+    try {
+      const { fields } = buildSettingsRegistrySnapshot();
+      for (const key of ['pickProjectOnNewSession', 'focusProjectSearchOnNewSession'] as const) {
+        expect(fields[key]).toMatchObject({
+          scope: 'profile', perSurface: true, surfaces: ['web', 'desktop', 'mobile'],
+        });
+        expect(parseSettingsDocument({ [key]: 'true' })).toEqual({});
+      }
+      for (const value of [true, false, true]) {
+        const parsed = parseSettingsDocument({ pickProjectOnNewSession: value, focusProjectSearchOnNewSession: !value });
+        if (!parsed) throw new Error('Expected valid settings');
+        applySettingsToStores(parsed);
+        applySettingsToStores({});
+        expect(useSessionDisplayStore.getState().pickProjectOnNewSession).toBe(value);
+        expect(useSessionDisplayStore.getState().focusProjectSearchOnNewSession).toBe(!value);
+      }
+      applySettingsToStores({}, 'read');
+      expect(useSessionDisplayStore.getState().pickProjectOnNewSession).toBe(false);
+      expect(useSessionDisplayStore.getState().focusProjectSearchOnNewSession).toBe(true);
+    } finally {
+      initial.setPickProjectOnNewSession(initial.pickProjectOnNewSession);
+      initial.setFocusProjectSearchOnNewSession(initial.focusProjectSearchOnNewSession);
+    }
+  });
+
+  test('mobile menu style changes preserve labels and a fresh profile restores both defaults', () => {
+    const initial = useSessionDisplayStore.getState();
+    try {
+      const saved = parseSettingsDocument({ mobileSessionGrid: false, mobileSessionGridLabels: false });
+      if (!saved) throw new Error('Expected valid settings');
+      applySettingsToStores(saved, 'read');
+      expect(useSessionDisplayStore.getState()).toMatchObject({ mobileSessionGrid: false, mobileSessionGridLabels: false });
+      applySettingsToStores({ mobileSessionGrid: true });
+      expect(useSessionDisplayStore.getState()).toMatchObject({ mobileSessionGrid: true, mobileSessionGridLabels: false });
+      applySettingsToStores({}, 'read');
+      expect(useSessionDisplayStore.getState()).toMatchObject({ mobileSessionGrid: true, mobileSessionGridLabels: true });
+    } finally {
+      initial.setMobileSessionGrid(initial.mobileSessionGrid);
+      initial.setMobileSessionGridLabels(initial.mobileSessionGridLabels);
+    }
+  });
+
   test('round-trips the per-surface archive button preference and preserves omitted values', () => {
     const initial = useSessionDisplayStore.getState().showArchiveButton;
     try {

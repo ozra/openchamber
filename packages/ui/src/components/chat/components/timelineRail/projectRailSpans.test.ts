@@ -145,7 +145,7 @@ describe('projectRailSpans', () => {
         expect(layout.toRail(248)).toBeCloseTo(layout.placed[4].top);
     });
 
-    test.each(['question', 'opencode.read'])('%s after a multi-row answer stays after its last text slice', (tool) => {
+    const checkLastSlice = (tool: 'question' | 'opencode.read') => {
         const paragraph = `Paragraph ${'hello '.repeat(40)}\n\n`;
         const answer = text('a', 0, paragraph.repeat(24));
         if (answer.type === 'text') answer.time = { start: 1, end: 2 };
@@ -169,7 +169,11 @@ describe('projectRailSpans', () => {
         const lastTop = layout.toRail(48 + 500 * (rows.length - 1));
         if (tool === 'question') expect(lastTop).toBeLessThan(layout.placed[2].top);
         else expect(lastTop).toBeCloseTo(layout.placed[2].top);
-    });
+    };
+
+    for (const tool of ['question', 'opencode.read'] as const) {
+        test(`${tool} after a multi-row answer stays after its last text slice`, () => checkLastSlice(tool));
+    }
 
     test('one span per prompt, reply text, thinking block and tool call, with stable ids', () => {
         const messages = [

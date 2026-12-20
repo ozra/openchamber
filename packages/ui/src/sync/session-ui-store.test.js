@@ -1141,6 +1141,27 @@ describe('openNewSessionDraft', () => {
     getDeferredSafeStorage().removeItem(DRAFT_TARGET_KEY);
   });
 
+  test('global New session waits for a choice before replacing a draft or remembering an inferred directory', () => {
+    const { openNewSessionDraft } = useSessionUIStore.getState();
+    useSessionDisplayStore.setState({ pickProjectOnNewSession: true });
+    try {
+      openNewSessionDraft({ selectedProjectId: projectA.id });
+      const before = useSessionUIStore.getState().newSessionDraft;
+      const remembered = getDeferredSafeStorage().getItem(DRAFT_TARGET_KEY);
+      openNewSessionDraft({ globalAction: true, directoryOverride: projectB.path });
+      expect(useSessionUIStore.getState().choosingSessionProject).toBe(true);
+      expect(useSessionUIStore.getState().newSessionDraft).toBe(before);
+      expect(getDeferredSafeStorage().getItem(DRAFT_TARGET_KEY)).toBe(remembered);
+      openNewSessionDraft({ selectedProjectId: projectB.id });
+      expect(useSessionUIStore.getState().choosingSessionProject).toBe(false);
+      expect(useSessionUIStore.getState().newSessionDraft.directoryOverride).toBe(projectB.path);
+    } finally {
+      useSessionDisplayStore.setState({ pickProjectOnNewSession: false });
+    }
+    openNewSessionDraft({ globalAction: true, directoryOverride: projectA.path });
+    expect(useSessionUIStore.getState().newSessionDraft.directoryOverride).toBe(projectA.path);
+  });
+
   test('leaves a reply that finishes behind a new draft unread until the session opens', async () => {
     const session = {
       id: 'ses_draft_unread',

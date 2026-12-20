@@ -55,3 +55,7 @@ The first startup timed out before the HTTP listener responded; the wrapper rest
 ### 2026-12-18 23:31 · Assistant (GPT-6.3 Astra, ses_d79f41cb1ffeEukwYVFJNXyne9)
 
 Set status=done; moved to done/.
+
+### 2026-12-18 23:33 · oscar
+
+Frontend-only retry e1aa9428dc (och-deploy-OCH-086-20261219-002602-057ac58f8615dc6a): swap wrapper exit 0. At 2026-12-18 23:33:10 UTC the supervisor kept the swap by operator acceptance; both local deadline checks passed. Local OpenChamber :3096 HTTP 200 (4 ms); direct OpenCode :4096 HTTP 200 (1 ms); public OpenChamber HTTP 200 (79 ms, report only). Supervisor exit 0. No recovery needed. Live packages/web/dist/index.html SHA-256 matches expected e5ac96b4a234ecd0faf54f9e4b98f7ec815f6521fedd8d6780092ac734b269f1. No deployment follow-up indicated.

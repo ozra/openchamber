@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { parseAst, type Plugin, type Rollup } from 'vite';
 
 
@@ -40,22 +41,51 @@ export const sliceLocale = (code: string, id: string): string | null => {
   const queryAt = id.indexOf(QUERY);
   if (queryAt < 0) return null;
   const locale = id.slice(queryAt + QUERY.length);
-  const object = exportedObject(parseAst(code));
+  return indexLocales(code)?.(locale) ?? null;
+};
+
+const indexLocales = (code: string) => {
+  const object = exportedObject(parseAst(code.replace(/}\s+as const;\s*$/, '};')));
   if (!object) return null;
-  const kept: string[] = [];
+  const members = new Map<string, string>();
   for (const member of object.properties) {
     const name = memberName(member);
     if (name === null) return null;
-    if (name === locale) {
-      const { start, end } = spanOf(member);
-      kept.push(code.slice(start, end));
-    }
+    const { start, end } = spanOf(member);
+    const previous = members.get(name);
+    members.set(name, (previous ? `${previous},` : '') + code.slice(start, end));
   }
   const { start, end } = spanOf(object);
-  return `${code.slice(0, start)}{${kept.join(',')}}${code.slice(end)}`;
+  return (locale: string) => `${code.slice(0, start)}{${members.get(locale) ?? ''}}${code.slice(end)}`;
 };
 
+function earlySlices(): Plugin {
+  const files = new Map<string, ReturnType<typeof indexLocales>>();
+  return {
+    name: 'openchamber-i18n-locale-slices:load',
+    apply: (config, env) => env.command === 'build' && !config.build?.watch && !config.build?.sourcemap,
+    load(id) {
+      const at = id.indexOf(QUERY);
+      if (at < 0) return null;
+      const file = id.slice(0, at);
+      if (!FEATURE_FILE.test(file)) return null;
+      if (!files.has(file)) {
+        this.addWatchFile(file);
+        const code = readFileSync(file, 'utf8');
+        try {
+          files.set(file, indexLocales(code));
+        } catch {
+          files.set(file, null);
+        }
+      }
+      return files.get(file)?.(id.slice(at + QUERY.length)) ?? null;
+    },
+    buildEnd() { files.clear(); },
+  };
+}
+
 export const localeSlicesPlugins = (): Plugin[] => [
+  earlySlices(),
   {
     name: 'openchamber-i18n-locale-slices:resolve',
     enforce: 'pre',

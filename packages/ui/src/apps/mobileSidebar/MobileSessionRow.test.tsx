@@ -22,7 +22,6 @@ import { MobileStatusRow } from './MobileSectionRows';
 import { MOBILE_TREE_GEOMETRY } from './mobileSidebarGeometry';
 import { MobileSidebarActionsProvider, type MobileSidebarActions } from './mobileSidebarState';
 import { ThemeSystemContext } from '@/contexts/theme-system-context';
-import { useProjectsStore } from '@/stores/useProjectsStore';
 
 const session = (id: string, parentID?: string): Session => {
   const base: Session = {

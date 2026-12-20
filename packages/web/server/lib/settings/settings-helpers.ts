@@ -14,6 +14,7 @@ import { sshHostSchema } from '../spaces/places/ssh-host.js';
 import { customProviderIconsSchema, customProviderLogosSchema, sanitizeCustomProviderIcons, sanitizeCustomProviderLogos } from './provider-appearance-settings.js';
 export { customProviderIcon } from './provider-appearance-settings.js';
 import { sanitizeChatActivitySettings } from './settings-chat-activity.js';
+import { applyBooleanSettings, type AcceptedBooleanKey } from './settings-booleans.js';
 import { sanitizeSelectionQuickReplies } from './settings-selection-quick-replies.js';
 import { sanitizeOutboundProxySettings } from './settings-outbound-proxy.js';
 import { sanitizeDictationSettings } from './settings-dictation.js';
@@ -92,15 +93,6 @@ import {
   isInputHistoryScope,
 } from './input-history-scope.js';
 
-const ACCEPTED_BOOLEAN_KEYS = [
-  'agentControlToolEnabled', 'agentScheduleToolEnabled', 'agentMemoryToolEnabled', 'agentMemoryDreamingEnabled',
-  'agentKnowledgeToolEnabled', 'agentWorkflowToolEnabled', 'agentWorkflowAutoApprove', 'agentWorkflowAutoApproveLeads', 'agentNotifyToolEnabled',
-  'agentRenderToolEnabled', 'agentImageToolEnabled', 'agentSecretToolEnabled', 'agentUsageToolEnabled', 'agentTerminalToolEnabled',
-  'agentActionsToolEnabled', 'leadsAutoCompact',
-  'sidebarShowArchiveButton', 'sidebarKeepOpen', 'arrowKeyPromptHistoryEnabled',
-  'showInstructionHistory', 'allowChatFileEditing', 'allowPrivilegedChatFileEditing',
-] as const;
-
 const dreamingModelSchema = z.string().trim().refine((value) => value === '' || /^[^/\s]+\/\S+$/.test(value));
 
 const lastSelectedModelSchema = z.string().trim().min(1).max(512);
@@ -130,7 +122,7 @@ type BooleanSettingsKey =
   | 'showToolFileIcons' | 'showTurnChangedFiles' | 'keepEarlierReplies' | 'keepStepNotes' | 'expandAllSteps' | 'collapsibleUserMessages' | 'stickyUserHeader'
   | 'wideChatLayoutEnabled' | 'showSplitAssistantMessageActions' | 'directoryShowHidden'
   | 'filesViewShowGitignored' | 'reportUsage' | 'responseStyleEnabled' | 'dictationEnabled' | 'dictationAutoSend'
-  | 'sttCorrectTranscript' | (typeof ACCEPTED_BOOLEAN_KEYS)[number];
+  | 'sttCorrectTranscript' | AcceptedBooleanKey;
 
 type StringSettingsKey =
   | 'themeId' | 'locale' | 'lightThemeId' | 'darkThemeId' | 'splashBgLight' | 'splashFgLight' | 'splashBgDark'
@@ -946,9 +938,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (isString(candidate.browserProvider) && candidate.browserProvider.trim()) {
       result.browserProvider = candidate.browserProvider.trim();
     }
-    for (const key of ACCEPTED_BOOLEAN_KEYS) {
-      if (isBoolean(candidate[key])) result[key] = candidate[key];
-    }
+    applyBooleanSettings(candidate, result);
     const dreamingModel = dreamingModelSchema.safeParse(candidate.agentMemoryDreamingModel);
     if (dreamingModel.success) result.agentMemoryDreamingModel = dreamingModel.data;
     const dreamingVariant = z.string().trim().safeParse(candidate.agentMemoryDreamingVariant);

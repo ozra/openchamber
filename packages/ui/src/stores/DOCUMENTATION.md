@@ -311,6 +311,10 @@ the folder is paused.
 
 ### UI state stores
 
+The local session display snapshot tags the New session picker preferences
+with their surface. Web and hosted mobile share an origin. Before the profile
+loads, each uses its own defaults if the other wrote the most recent snapshot.
+
 `useSessionDisplayStore.showArchiveButton` defaults to false, including when an
 older local snapshot omits it. Its local cache preserves explicit true and false
 choices across reloads; `sidebarShowArchiveButton` in the settings registry syncs

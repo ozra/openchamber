@@ -216,9 +216,7 @@ export const useKeyboardShortcuts = () => {
     new_chat: () => {
       guardGuestPageLeave(() => {
         useUIStore.getState().setSessionSwitcherOpen(false);
-        openNewSessionDraft(currentSessionId && currentDirectory
-          ? { directoryOverride: currentDirectory }
-          : undefined);
+        openNewSessionDraft({ globalAction: true, directoryOverride: currentSessionId && currentDirectory || undefined });
       });
     },
     new_chat_worktree: () => {

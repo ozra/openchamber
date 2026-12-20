@@ -5,6 +5,7 @@ import {
   SettingsSection,
   SettingsFieldRow,
   SettingsCheckboxRow,
+  SettingsChipGroup,
   SETTINGS_HELPER_CLASS,
 } from '@/components/sections/shared/SettingsSection';
 import { CompactionSettings } from './CompactionSettings';
@@ -16,6 +17,7 @@ import { isVSCodeRuntime } from '@/lib/desktop';
 import { loadDesktopSettings, updateDesktopSettings } from '@/lib/persistence';
 import { selectConfigAgentsForDirectory, selectIsModelMissingFromCatalog, useConfigStore } from '@/stores/useConfigStore';
 import { useChatsRoot } from '@/hooks/useChatsRoot';
+import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { useSelectionStore } from '@/sync/selection-store';
 import { useSessionUIStore } from '@/sync/session-ui-store';
@@ -81,6 +83,10 @@ export const DefaultsSettings: React.FC = () => {
     agentIsPicked && currentSessionId && getSessionAgentSelection(currentSessionId),
   );
   const isVSCode = React.useMemo(() => isVSCodeRuntime(), []);
+  const pickProjectOnNewSession = useSessionDisplayStore((state) => state.pickProjectOnNewSession);
+  const setPickProjectOnNewSession = useSessionDisplayStore((state) => state.setPickProjectOnNewSession);
+  const focusProjectSearch = useSessionDisplayStore((state) => state.focusProjectSearchOnNewSession);
+  const setFocusProjectSearch = useSessionDisplayStore((state) => state.setFocusProjectSearchOnNewSession);
   const requestSettingsJump = useUIStore((state) => state.requestSettingsJump);
   const providers = useConfigStore((state) => state.providers);
   const modelsMetadata = useConfigStore((state) => state.modelsMetadata);
@@ -386,6 +392,7 @@ export const DefaultsSettings: React.FC = () => {
     <>
       <SettingsSection
         title={t('settings.openchamber.defaults.newSessionsTitle')}
+        contentClassName="space-y-3"
       >
         <div>
           <SettingsFieldRow
@@ -418,6 +425,41 @@ export const DefaultsSettings: React.FC = () => {
 
           {isVSCode ? null : <PermissionDefaultModeField agentName={defaultAgent} />}
         </div>
+        {isVSCode ? null : (
+          <SettingsCheckboxRow
+            settingsItem="sessions.pick-project"
+            checked={pickProjectOnNewSession}
+            onChange={(checked) => {
+              setPickProjectOnNewSession(checked);
+              void updateDesktopSettings({ pickProjectOnNewSession: checked });
+            }}
+            label={t('settings.openchamber.defaults.field.pickProject')}
+            ariaLabel={t('settings.openchamber.defaults.field.pickProject')}
+            info={t('settings.openchamber.defaults.field.pickProjectInfo')}
+          />
+        )}
+        {isVSCode ? null : (
+          <SettingsFieldRow
+            className="ps-6"
+            settingsItem="sessions.project-picker-focus"
+            label={t('settings.openchamber.defaults.field.projectPickerFocus')}
+            info={t('settings.openchamber.defaults.field.projectPickerFocusInfo')}
+          >
+            <SettingsChipGroup
+              aria-label={t('settings.openchamber.defaults.field.projectPickerFocus')}
+              value={focusProjectSearch ? 'search' : 'list'}
+              options={[
+                { value: 'search', label: t('settings.openchamber.defaults.field.projectPickerSearch') },
+                { value: 'list', label: t('settings.openchamber.defaults.field.projectPickerList') },
+              ]}
+              onChange={(value) => {
+                const focusProjectSearchOnNewSession = value === 'search';
+                setFocusProjectSearch(focusProjectSearchOnNewSession);
+                void updateDesktopSettings({ focusProjectSearchOnNewSession });
+              }}
+            />
+          </SettingsFieldRow>
+        )}
       </SettingsSection>
 
       {isVSCode || !chatsRoot ? null : (

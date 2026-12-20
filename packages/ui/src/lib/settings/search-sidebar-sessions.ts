@@ -29,4 +29,27 @@ export const SIDEBAR_SESSION_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     descriptionKey: 'settings.openchamber.sessionWork.field.doneHintInfo',
     keywords: ['in work', 'done', 'looks done', 'hint', 'grey', 'check', 'small model', 'jev'],
   },
+  {
+    id: 'sessions.mobile-session-menu',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.sidebar.sessionMenu',
+    descriptionKey: 'settings.openchamber.sidebar.sessionMenuInfo',
+    keywords: ['floating grid', 'list', 'tap', 'long press', 'actions'],
+    isAvailable: (ctx) => ctx.isMobile,
+  },
+  {
+    id: 'sessions.mobile-session-grid-labels',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.sidebar.sessionMenuLabels',
+    keywords: ['session menu', 'grid labels', 'icons', 'text'],
+    isAvailable: (ctx) => ctx.isMobile,
+  },
+  {
+    id: 'sessions.show-archive-button',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.sidebar.showArchiveButton',
+    descriptionKey: 'settings.openchamber.sidebar.showArchiveButtonInfo',
+    keywords: ['archive', 'delete', 'shift', 'sidebar', 'row', 'button', 'hide', 'show'],
+    isAvailable: (ctx) => !ctx.isMobile,
+  },
 ];

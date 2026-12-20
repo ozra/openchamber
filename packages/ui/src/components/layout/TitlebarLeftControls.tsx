@@ -27,7 +27,7 @@ export const TitlebarLeftControls: React.FC = () => {
   const handleNewSession = React.useCallback(() => {
     guardGuestPageLeave(() => {
       useUIStore.getState().closeMainSurfaces();
-      useSessionUIStore.getState().openNewSessionDraft();
+      useSessionUIStore.getState().openNewSessionDraft({ globalAction: true });
     });
   }, []);
   const tabsShown = useUIStore((state) => state.sessionTabsEnabled && !isChatCoveredByPage(state));

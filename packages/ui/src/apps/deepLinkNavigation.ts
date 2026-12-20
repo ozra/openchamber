@@ -70,6 +70,10 @@ export const openShortcutSession = (intent: ShortcutNewSessionIntent): void => {
   const project = intent.projectId
     ? useProjectsStore.getState().projects.find((entry) => entry.id === intent.projectId) ?? null
     : null;
+  if (!intent.projectId && !intent.dictate && !intent.text?.trim()) {
+    store.openNewSessionDraft({ globalAction: true });
+    return;
+  }
   store.openNewSessionDraft(project ? { selectedProjectId: project.id } : undefined);
   if (intent.dictate) {
     useInputStore.getState().requestDraftDictation(useSessionUIStore.getState().newSessionDraft.draftId);
@@ -146,7 +150,7 @@ const execute = (intent: NavigationIntent): boolean => {
     case 'new-session': {
       guardGuestPageLeave(() => {
         const store = useSessionUIStore.getState();
-        store.openNewSessionDraft();
+        store.openNewSessionDraft({ globalAction: !intent.directory && !intent.projectId });
         if (intent.directory || intent.projectId) {
           store.setNewSessionDraftTarget({
             directoryOverride: intent.directory ?? null,

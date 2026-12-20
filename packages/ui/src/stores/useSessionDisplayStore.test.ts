@@ -12,6 +12,17 @@ afterAll(() => {
 });
 
 describe('useSessionDisplayStore worktree sorting', () => {
+  test('ignores picker preferences cached by another surface on the same origin', () => {
+    const current = useSessionDisplayStore.getInitialState();
+    const merge = useSessionDisplayStore.persist.getOptions().merge;
+    const snapshot = { pickerSurface: 'mobile', pickProjectOnNewSession: true, focusProjectSearchOnNewSession: false };
+    expect(merge?.(snapshot, current)).toMatchObject({
+      pickerSurface: 'web', pickProjectOnNewSession: false, focusProjectSearchOnNewSession: true,
+    });
+    expect(merge?.({ ...snapshot, pickerSurface: 'web' }, current)).toMatchObject({
+      pickProjectOnNewSession: true, focusProjectSearchOnNewSession: false,
+    });
+  });
   test('hydrates older preferences with the archive button hidden and retains explicit choices', async () => {
     const initialState = useSessionDisplayStore.getState();
     const originalStorage = useSessionDisplayStore.persist.getOptions().storage;

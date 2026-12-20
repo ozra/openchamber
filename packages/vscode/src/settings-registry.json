@@ -452,6 +452,38 @@
     "sidebarHiddenPages": {
       "scope": "profile"
     },
+    "pickProjectOnNewSession": {
+      "scope": "profile",
+      "perSurface": true,
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    "focusProjectSearchOnNewSession": {
+      "scope": "profile",
+      "perSurface": true,
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    "mobileSessionGrid": {
+      "scope": "profile",
+      "perSurface": true,
+      "surfaces": [
+        "mobile"
+      ]
+    },
+    "mobileSessionGridLabels": {
+      "scope": "profile",
+      "perSurface": true,
+      "surfaces": [
+        "mobile"
+      ]
+    },
     "sidebarShowArchiveButton": {
       "scope": "profile",
       "perSurface": true

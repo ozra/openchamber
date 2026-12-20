@@ -44,11 +44,20 @@ type SessionDisplayStore = {
   animatedActivityIndicators: boolean;
   setAnimatedActivityIndicators: (enabled: boolean) => void;
   showChatsSection: boolean;
+  pickProjectOnNewSession: boolean;
+  pickerSurface: SettingsSurface;
+  setPickProjectOnNewSession: (enabled: boolean) => void;
+  focusProjectSearchOnNewSession: boolean;
+  setFocusProjectSearchOnNewSession: (enabled: boolean) => void;
   showWorkSection: boolean;
   showPinnedSection: boolean;
   detailedZoneRows: boolean;
   showArchiveButton: boolean;
   setShowArchiveButton: (show: boolean) => void;
+  mobileSessionGrid: boolean;
+  setMobileSessionGrid: (enabled: boolean) => void;
+  mobileSessionGridLabels: boolean;
+  setMobileSessionGridLabels: (enabled: boolean) => void;
   showSubagentSessions: boolean;
   showOtherMachines: boolean;
   showOtherMachinesOwner: string | null;
@@ -151,9 +160,18 @@ export const useSessionDisplayStore = create<SessionDisplayStore>()(
       sessionBatchSize: null,
       setSessionBatchSize: (size) => set({ sessionBatchSize: clampSessionBatchSize(size) }),
       showChatsSection: true,
+      pickProjectOnNewSession: false,
+      pickerSurface: getSettingsSurface(),
+      setPickProjectOnNewSession: (pickProjectOnNewSession) => set({ pickProjectOnNewSession }),
+      focusProjectSearchOnNewSession: getSettingsSurface() !== 'mobile',
+      setFocusProjectSearchOnNewSession: (focusProjectSearchOnNewSession) => set({ focusProjectSearchOnNewSession }),
       showWorkSection: true,
       showArchiveButton: false,
       setShowArchiveButton: (show) => set({ showArchiveButton: show }),
+      mobileSessionGrid: true,
+      setMobileSessionGrid: (mobileSessionGrid) => set({ mobileSessionGrid }),
+      mobileSessionGridLabels: true,
+      setMobileSessionGridLabels: (mobileSessionGridLabels) => set({ mobileSessionGridLabels }),
       showPinnedSection: true,
       detailedZoneRows: getSettingsSurface() === 'mobile',
       showSubagentSessions: true,
@@ -193,7 +211,12 @@ export const useSessionDisplayStore = create<SessionDisplayStore>()(
       migrate: migrateSessionDisplayState,
       merge: (persisted, current) => {
         // SAFETY: `migrate` has already brought the stored state to this version's shape.
-        const state = (persisted ?? {}) as Partial<SessionDisplayStore>;
+        const state = { ...((persisted ?? {}) as Partial<SessionDisplayStore>) };
+        if (state.pickerSurface !== current.pickerSurface) {
+          delete state.pickerSurface;
+          delete state.pickProjectOnNewSession;
+          delete state.focusProjectSearchOnNewSession;
+        }
         const sections = sidebarSectionsSchema.safeParse(state.sections ?? current.sections);
         return { ...current, ...state, sections: sections.success ? sections.data : [...DEFAULT_SIDEBAR_SECTIONS] };
       },

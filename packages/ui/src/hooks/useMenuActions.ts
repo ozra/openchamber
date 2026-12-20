@@ -195,9 +195,7 @@ export const useMenuActions = (
             setSessionSwitcherOpen(false);
             const sessionState = useSessionUIStore.getState();
             const directory = useDirectoryStore.getState().currentDirectory;
-            openNewSessionDraft(sessionState.currentSessionId && directory
-              ? { directoryOverride: directory }
-              : undefined);
+            openNewSessionDraft({ globalAction: true, directoryOverride: sessionState.currentSessionId && directory || undefined });
           });
           break;
 

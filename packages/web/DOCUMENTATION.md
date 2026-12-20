@@ -89,6 +89,8 @@ next schema from relying on the patch again. bun-pty's fix landed upstream in
 
 The startup English dictionary imports feature dictionaries that contain every locale. Resolving each dictionary import to its own locale avoids retaining all translations at startup; an unrecognized export shape stays whole so optimization cannot discard required strings.
 
+One-shot builds without source maps index each feature file once at load time. Otherwise Babel and esbuild process every translation for each importing language, and Rollup retains the repeated source. The post-transform slice still handles TypeScript syntax the early parser cannot read, dev, watch and source-map builds.
+
 ### Why chunks use selective ASCII rewriting and not universal escaping
 
 Wide characters can double V8's retained source-text storage for a mostly Latin chunk. ASCII rewriting applies only when its escaped output costs less than the two-byte representation; mostly non-Latin dictionaries keep their smaller original representation.
@@ -105,9 +107,13 @@ The packaged entry waits for the local server's runtime configuration before its
 
 The React Compiler dominates cold development startup, and its output depends on source and compiler configuration. Repository-relative keys and a root placeholder let worktrees reuse that output across restarts without retaining another checkout's paths.
 
+One-shot production builds without source maps use a separate `react-babel-build` directory. They include the Bun lockfile in the key and verify the stored result against its key and checksum. Missing tool versions, unreadable lockfiles and damaged entries force recompilation. Each build trims this cache to 256 MiB and removes entries older than a week. Builds that need maps bypass this cache. The ordinary production build also skips intermediate esbuild maps because it never emits them.
+
 ### Why shared pages use a separate bundle and not the app's chunks
 
 The relay viewer executes shared pages without network access. A separate build replaces app-only modules and inlines all chunks and styles into a self-contained renderer; React's mode matches the JSX transform because production React has no `jsxDEV` export.
+
+One-shot builds finish the viewer before loading the main graph so the two graphs do not peak together. Watch builds still regenerate the viewer on each output, and development builds it on demand.
 
 ### Why runtime helpers have their own chunk and not an arbitrary vendor
 

@@ -94,7 +94,7 @@ function SwitcherContent({ onSelect, variant, scopeProjectId, recentOnly }: Swit
   const { t } = useI18n();
   const handleNewSession = React.useCallback(() => {
     onSelect();
-    openNewSessionDraft();
+    openNewSessionDraft({ globalAction: true });
   }, [onSelect, openNewSessionDraft]);
 
   const [expandedParents, setExpandedParents] = React.useState<Set<string>>(new Set());

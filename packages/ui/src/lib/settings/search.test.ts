@@ -29,6 +29,15 @@ const runtimeCtx = {
 };
 
 describe('settings search', () => {
+  test('finds the session menu and grid labels only on mobile', () => {
+    for (const isMobile of [true, false]) {
+      const results = buildSettingsSearchResults({ query: 'grid', runtimeCtx: { ...runtimeCtx, isMobile }, t, getPageTitle: (page) => page });
+      for (const id of ['sessions.mobile-session-menu', 'sessions.mobile-session-grid-labels']) {
+        expect(results.find((result) => result.id === id)?.page).toBe(isMobile ? 'sessions' : undefined);
+      }
+    }
+  });
+
   test('finds the session-row archive button on non-mobile surfaces', () => {
     for (const context of [runtimeCtx, { ...runtimeCtx, isDesktop: true }, { ...runtimeCtx, isVSCode: true }, { ...runtimeCtx, isMobile: true }]) {
       for (const query of ['archive', 'shift', 'hide']) {
@@ -101,6 +110,13 @@ describe('settings search', () => {
       expect(ids('chats agent', runtimeCtx)).toContain('sessions.chats-default-agent');
       expect(ids('chats model', { ...runtimeCtx, isVSCode: true })).not.toContain('sessions.chats-default-model');
       expect(ids('default model', runtimeCtx)).toContain('sessions.default-model');
+      expect(ids('project picker', runtimeCtx)).toContain('sessions.pick-project');
+      expect(ids('project picker', { ...runtimeCtx, isDesktop: true })).toContain('sessions.pick-project');
+      expect(ids('project picker', { ...runtimeCtx, isMobile: true })).toContain('sessions.pick-project');
+      expect(ids('project picker', { ...runtimeCtx, isVSCode: true })).not.toContain('sessions.pick-project');
+      expect(ids('project picker focus', runtimeCtx)).toContain('sessions.project-picker-focus');
+      expect(ids('keyboard', { ...runtimeCtx, isMobile: true })).toContain('sessions.project-picker-focus');
+      expect(ids('project picker focus', { ...runtimeCtx, isVSCode: true })).not.toContain('sessions.project-picker-focus');
     } finally {
       homeInfo.mockRestore();
     }

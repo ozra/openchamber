@@ -334,7 +334,7 @@ export const SessionTabsStrip: React.FC<{
   const openNewSessionHere = React.useCallback(() => {
     const { currentSessionId: openId, newSessionDraft, openNewSessionDraft } = useSessionUIStore.getState();
     const directory = openId ? useDirectoryStore.getState().currentDirectory : newSessionDraft.directoryOverride;
-    openNewSessionDraft(directory ? { directoryOverride: directory } : undefined);
+    openNewSessionDraft({ globalAction: true, directoryOverride: directory || undefined });
   }, []);
 
   const hasClosableTab = tabs.some((tab) => tab.id === currentSessionId) || (showDraftTab && tabs.length > 0);

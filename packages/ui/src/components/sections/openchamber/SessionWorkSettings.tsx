@@ -3,6 +3,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { JevAccessNote } from '@/components/sections/classification/JevAccessNote';
 import {
   SettingsCheckboxRow,
+  SettingsChipGroup,
   SettingsFieldRow,
   SettingsSection,
   SETTINGS_OPTION_STACK_CLASS,
@@ -17,6 +18,49 @@ import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { doneHintSwitchState } from './doneHintSwitch';
 import { resetSessionWorkAutoDoneCooldown, SESSION_WORK_AUTO_DONE_DAY_OPTIONS } from '@/sync/session-work-auto-done';
+
+const MobileSessionMenuSettings: React.FC = () => {
+  const { t } = useI18n();
+  const grid = useSessionDisplayStore((state) => state.mobileSessionGrid);
+  const labels = useSessionDisplayStore((state) => state.mobileSessionGridLabels);
+  const label = t('settings.openchamber.sidebar.sessionMenu');
+  const labelsLabel = t('settings.openchamber.sidebar.sessionMenuLabels');
+
+  return (
+    <>
+      <SettingsFieldRow
+        settingsItem="sessions.mobile-session-menu"
+        label={label}
+        info={t('settings.openchamber.sidebar.sessionMenuInfo')}
+      >
+        <SettingsChipGroup
+          aria-label={label}
+          value={grid ? 'grid' : 'list'}
+          options={[
+            { value: 'grid', label: t('settings.openchamber.sidebar.sessionMenuGrid') },
+            { value: 'list', label: t('settings.openchamber.sidebar.sessionMenuList') },
+          ]}
+          onChange={(style) => {
+            const enabled = style === 'grid';
+            useSessionDisplayStore.getState().setMobileSessionGrid(enabled);
+            void updateDesktopSettings({ mobileSessionGrid: enabled });
+          }}
+        />
+      </SettingsFieldRow>
+      <SettingsCheckboxRow
+        settingsItem="sessions.mobile-session-grid-labels"
+        checked={labels}
+        disabled={!grid}
+        label={labelsLabel}
+        ariaLabel={labelsLabel}
+        onChange={(checked) => {
+          useSessionDisplayStore.getState().setMobileSessionGridLabels(checked);
+          void updateDesktopSettings({ mobileSessionGridLabels: checked });
+        }}
+      />
+    </>
+  );
+};
 
 export const SessionWorkSettings: React.FC = () => {
   const { t } = useI18n();
@@ -48,6 +92,7 @@ export const SessionWorkSettings: React.FC = () => {
       settingsItem="sessions.work"
       contentClassName="space-y-3"
     >
+      {isMobile ? <MobileSessionMenuSettings /> : null}
       <div className={SETTINGS_OPTION_STACK_CLASS}>
         {isVSCodeRuntime() ? null : (
           <SettingsCheckboxRow

@@ -40,6 +40,13 @@
 
 `desktopKeepAwakeMode` belongs to the desktop shell. Electron reads the older `desktopKeepAwakeEnabled` flag when the mode is absent. The local desktop settings picker writes both values together through IPC.
 
+### Why the new session project picker remembers focus per surface
+
+`focusProjectSearchOnNewSession` is independent of `pickProjectOnNewSession`.
+Mobile defaults to List so the keyboard leaves projects visible. Web and desktop
+default to Search for immediate typing. A full read restores these defaults
+when the profile has no choice for the current surface. VS Code skips the picker.
+
 ### Why the archive button preference is per surface
 
 `sidebarShowArchiveButton` is a per-surface profile boolean, defaulting to false

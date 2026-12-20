@@ -17,7 +17,6 @@ import { CONVERSATION_MAP_VISIBILITIES } from '@/components/chat/components/time
 import { useInputHistoryStore } from '@/stores/useInputHistoryStore';
 import { useMessageQueueStore } from '@/stores/messageQueueStore';
 import { STT_PROMPT_MAX_LENGTH, readTranscriptionPrompt, setTranscriptionPrompt } from '@/stores/useTranscriptionPromptStore';
-import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useUIStore, type DocumentAttachBehavior, type FileEditorKeymap, type ImageExportTarget, type LargeTextPasteBehavior } from '@/stores/useUIStore';
 import { isSessionGoalAuditTimeoutSeconds, isSessionGoalMaxAutoTurns } from '@/lib/sessionGoalTurnLimit';
 import { z } from 'zod';
@@ -332,16 +331,6 @@ export const SETTINGS_REGISTRY = {
   managedRemoteTunnelPresetTokens: field({ scope: 'instance', secret: true, parse: parseManagedRemoteTunnelPresetTokens }),
 
   ...createSidebarFields(field),
-  sidebarShowArchiveButton: field({
-    scope: 'profile',
-    perSurface: true,
-    parse: parseBoolean,
-    ui: {
-      read: () => useSessionDisplayStore.getState().showArchiveButton,
-      write: (value) => useSessionDisplayStore.getState().setShowArchiveButton(value),
-      autoSave: false,
-    },
-  }),
   sidebarKeepOpen: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('sidebarKeepOpen', (v) => useUIStore.getState().setSidebarKeepOpen(v)) }),
 
   workStatusSectionOrder: field({

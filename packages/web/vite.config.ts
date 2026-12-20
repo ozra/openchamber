@@ -22,6 +22,11 @@ const accountApiUrl = resolveAccountApiUrl(process.env);
 const accountRelayUrl = accountApiUrl && resolveAccountRelayUrl(accountApiUrl, process.env);
 
 const reactBabel = { plugins: ['babel-plugin-react-compiler'] };
+const reactPlugins = () => cacheReactBabel(react({ babel: reactBabel }), {
+  directory: path.join(os.homedir(), '.cache', 'openchamber', 'react-babel'),
+  root: realpathSync(path.resolve(__dirname, '../..')),
+  setup: reactBabel,
+});
 
 const aliases = [
   { find: '@openchamber/sdk/schemas', replacement: path.resolve(__dirname, '../sdk/src/schemas.ts') },
@@ -55,11 +60,14 @@ export default defineConfig({
   root: path.resolve(__dirname, '.'),
   cacheDir: process.env.OPENCHAMBER_VITE_CACHE_DIR || undefined,
   plugins: [
-    ...cacheReactBabel(react({ babel: reactBabel }), {
-      directory: path.join(os.homedir(), '.cache', 'openchamber', 'react-babel'),
-      root: realpathSync(path.resolve(__dirname, '../..')),
-      setup: reactBabel,
-    }),
+    {
+      name: 'openchamber-no-intermediate-maps',
+      apply: 'build',
+      config(config) {
+        if (!config.build?.sourcemap) return { esbuild: { sourcemap: false } };
+      },
+    },
+    ...reactPlugins(),
     {
       name: 'inject-react-scan-script',
       transformIndexHtml() {
@@ -92,7 +100,7 @@ export default defineConfig({
     shareDocumentPlugin({
       uiSource: path.resolve(__dirname, '../ui/src'),
       aliases,
-      react: () => react({ babel: reactBabel }),
+      react: reactPlugins,
     }),
     VitePWA({
       strategies: 'injectManifest',
@@ -155,6 +163,7 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, 'dist'),
     emptyOutDir: true,
+    reportCompressedSize: false,
     chunkSizeWarningLimit: 500,
     rollupOptions: {
       input: {

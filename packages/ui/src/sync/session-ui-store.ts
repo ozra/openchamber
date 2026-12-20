@@ -50,6 +50,7 @@ import { getWorktreeSetupWaitEnabled } from "@/lib/openchamberConfig"
 import { resolveCreatedWorktreeStartDirectory, resolveStartDirectory, resolveWorktreeStartDirectory } from "@/lib/worktrees/worktreeStartDirectory"
 import { resolveProjectForSessionDirectory } from "@/lib/projectResolution"
 import { resolveDraftProjectForDirectory } from "./draft-project"
+import { resolveNewSessionTarget } from "./new-session-target"
 import { isCheckoutRoot } from "@/lib/worktrees/integrateCheckouts"
 import type { ReadOnlySessionAssociation } from "@/lib/worktrees/readOnlySessionAssociation"
 import { admitSession, confirmNestedSessionTrust, isMachineWorktreeOfProject, isSessionAdmitted, nestedLineageProject, resolveAdmittedSessionProject, resolveProjectRefForWorktreeDirectory, withAdmittedLineage } from "./session-admission"
@@ -320,6 +321,7 @@ export type SessionUIState = {
   materializedDraftSessionId: string | null
   pendingDraftSends: ReadonlyMap<string, PendingDraftSend>
   newSessionDraft: NewSessionDraftState
+  choosingSessionProject: boolean
   abortPromptSessionId: string | null
   abortPromptExpiresAt: number | null
   error: string | null
@@ -342,7 +344,7 @@ export type SessionUIState = {
   clearMaterializedDraftSession: (sessionId: string) => void
   prepareForRuntimeSwitch: (apiBaseUrl?: string | null) => void
   restoreForRuntimeSwitch: (apiBaseUrl?: string | null, previousRuntimeKey?: string | null) => void
-  openNewSessionDraft: (options?: Partial<NewSessionDraftState> & { automatic?: boolean }) => void
+  openNewSessionDraft: (options?: Partial<NewSessionDraftState> & { automatic?: boolean; globalAction?: boolean }) => void
   prepareChatDraftDirectory: () => Promise<string | null>
   closeNewSessionDraft: () => void
   setNewSessionDraftTarget: (target: { projectId?: string | null; selectedProjectId?: string | null; directoryOverride?: string | null }, options?: { force?: boolean }) => void
@@ -1135,6 +1137,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
   materializedDraftSessionId: null,
   pendingDraftSends: new Map(),
   newSessionDraft: { ...DEFAULT_DRAFT },
+  choosingSessionProject: false,
   abortPromptSessionId: null,
   abortPromptExpiresAt: null,
   error: null,
@@ -1312,6 +1315,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
       currentSessionDirectory: admitted ? restoredDirectory : null,
       currentSessionKeepsSingleProject: false,
       newSessionDraft: restoredSessionId ? { ...DEFAULT_DRAFT } : restoredDraft,
+      choosingSessionProject: false,
       abortPromptSessionId: null,
       abortPromptExpiresAt: null,
       error: null,
@@ -1337,6 +1341,10 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
 
 
   openNewSessionDraft: (options) => {
+    if (options?.globalAction && !isVSCodeRuntime() && useSessionDisplayStore.getState().pickProjectOnNewSession) {
+      set({ choosingSessionProject: true })
+      return
+    }
     if (!options?.automatic) admissionNavigationRevision += 1
     if (!options?.automatic) {
       clearLastActiveSession(runtimeMemoryKey())
@@ -1368,27 +1376,10 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
       && options?.selectedProjectId === undefined
     const persistedProject = persistedProjectById ?? persistedProjectByDir
 
-    const restoresProjectTarget = !isVSCodeRuntime()
-      && !options?.target
-      && options?.directoryOverride === undefined
-      && options?.selectedProjectId === undefined
-      && persistedTarget?.target === "project"
+    const canRestoreProject = persistedTarget?.target === "project"
       && persistedProject !== null
       && !isImplicitExternalChatFallback
-
-    let target = isVSCodeRuntime()
-      ? isVSCodeWithoutWorkspace() ? "chat" : "project"
-      : options?.target
-    if (!target) {
-      const hasExplicitProjectTarget = (options?.directoryOverride !== undefined && !explicitDirectoryIsChat)
-        || (options?.selectedProjectId !== undefined && options.selectedProjectId !== CHAT_DRAFT_PROJECT_ID)
-        || isVSCodeRuntime()
-      target = options?.selectedProjectId === CHAT_DRAFT_PROJECT_ID
-        ? "chat"
-        : hasExplicitProjectTarget || restoresProjectTarget
-          ? "project"
-          : "chat"
-    }
+    const target = resolveNewSessionTarget(options, explicitDirectoryIsChat, canRestoreProject)
     const explicitProject = target === "project" && options?.selectedProjectId
       ? projects.find((p) => p.id === options.selectedProjectId) ?? machineProjectOf(options.selectedProjectId, explicitDirectory) : null
 
@@ -1445,6 +1436,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
     setActiveSession("", "")
     set({
       newSessionDraft: nextDraft,
+      choosingSessionProject: false,
       currentSessionId: null,
       currentSessionDirectory: null,
       currentSessionKeepsSingleProject: false,

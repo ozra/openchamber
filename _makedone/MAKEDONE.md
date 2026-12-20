@@ -10,6 +10,7 @@ kinds: [overview, feature]
 With `mdo` installed: run `mdo --spec` and `mdo --help` once per session and use `mdo`; do not read `SPEC.md` or `templates/`. Without it: read `SPEC.md` and copy from `templates/`.
 
 Requirement tickets for the maintainer's personal OpenChamber customizations (fork-owned work).
+Before filing, check the project scope in `../AGENTS.md` under "Tickets (makedone)".
 Migrated from `custom-dev/PRD-NNN` on 2026-10-01: same numbers, old ids kept as aliases.
 Engineering guidance (customization strategy, i18n, persisted settings, validation, cross-cutting
 notes): `../custom-dev/README.md`; shared technical design: `../custom-dev/DOCUMENTATION.md`.

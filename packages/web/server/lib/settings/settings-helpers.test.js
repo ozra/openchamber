@@ -1260,6 +1260,9 @@ describe('settings registry gate', () => {
   // registry exists to end.
   const validValues = {
     sidebarShowArchiveButton: false,
+    mobileSessionGrid: true, mobileSessionGridLabels: false,
+    pickProjectOnNewSession: true,
+    focusProjectSearchOnNewSession: false,
     nodeAgentSlots: 4,
     autoIncludesLocal: false,
     nodeProjectsRoot: '~/projects',

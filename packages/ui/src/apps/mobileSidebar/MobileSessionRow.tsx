@@ -2,9 +2,12 @@ import React from 'react';
 import { Icon } from '@/components/icon/Icon';
 import { SessionActivityDuration } from '@/components/session/SessionActivityDuration';
 import { SessionActivityIndicator } from '@/components/session/SessionActivityIndicator';
-import { SessionReadMenuItem } from '@/components/session/SessionReadMenuItem';
+import { toggleSessionRead } from '@/components/session/sessionReadActions';
+import { SessionTileMenu, type SessionShortcut, type SessionTap } from './SessionTileMenu';
+import { useMobileMoveToProject } from './useMobileMoveToProject';
+import { MenuAvailability } from '@/components/ui/menu-availability';
 import { useFolderGoneLabel } from '@/components/session/sidebar/sessions/useFolderGoneLabel';
-import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu';
+import { ContextMenuItem } from '@/components/ui/context-menu';
 import { toast } from '@/components/ui';
 import { GuestIcon } from '@/components/layout/GuestRailIcon';
 import { useGuestActions } from '@/hooks/useGuestSurfaces';
@@ -25,7 +28,6 @@ import { isMultiLineTimelineContext, isPinnedZoneRowKey, sessionExpansionKey, ty
 import { isChatDirectoryPath } from '@/lib/chatDirectories';
 import { useMachineBranch } from '@/hooks/useMachineBranch';
 import { useI18n } from '@/lib/i18n';
-import { TrackBlockedByPinItem } from '@/components/session/sidebar/sessions/TrackBlockedByPinItem';
 import { isSessionPinned } from '@/lib/sessionPins';
 import { isDoneSuggested } from '@/lib/sessionWorkMetadata';
 import { isOperatorChildSession } from '@/lib/sessionOperatorChild';
@@ -49,13 +51,12 @@ import { findBlockingRequestTarget, openBlockingRequestTarget } from '@/sync/syn
 import type { BlockingRequestKind } from '@/sync/session-request-hooks';
 import { useHasSessionTurnDuration } from '@/sync/session-turn-duration';
 import { useSessionUIStore } from '@/sync/session-ui-store';
-import { useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
+import { canSessionBeUnread, useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
 import { getSessionDirectory } from '../mobileSessionFields';
 import { MobileProjectIcon } from '../MobileProjectIcon';
 import { MobileSessionRenameForm } from '../MobileSessionRenameForm';
 import { UnderMachineContext } from '@/components/session/sidebar/works/underMachine';
 import { useMachineActionUnavailable } from '@/components/session/sidebar/works/useMachineActionUnavailable';
-import { MenuAvailability } from '@/components/ui/menu-availability';
 import { MobileSessionGoalGlyph, MobileSessionPendingBadgeButtons, MobileSessionPendingBadges } from '../MobileSessionStateBadges';
 import { MobileSessionRowActions, MobileSwipeActionsRow, ROW_ACTION_SLOT_WIDTH, ROW_ACTIONS_WIDTH } from '../MobileSessionSwipe';
 import { mobileSessionTitleClass } from '../mobileSessionTitle';
@@ -64,26 +65,60 @@ import { openMobileSession, renameMobileSession, runMobileSubtreeAction, selectM
 import type { MobileTreeGeometry } from './mobileSidebarGeometry';
 import { useMobileRowSwipe, useMobileSidebarActions, useMobileSidebarRowsStore } from './mobileSidebarState';
 import { MobileRowMenu } from './MobileRowMenu';
-import { copySessionLink } from '@/lib/sessionClipboard';
+import { copySessionId, copySessionLink } from '@/lib/sessionClipboard';
 import { MOBILE_ACTIVE_ROW_CLASS, MobileRowChevron, MobileSlotChevron, MobileTwoLineLayout } from './mobileRowParts';
 import { rowPlaceIcon } from '@/components/session/sidebar/sessions/rowPlace';
 
 type SessionRowModel = Extract<SessionSidebarRow, { kind: 'session' }>;
 
 
-const HandToLeadItems: React.FC<{ session: Session; projectId: string | null }> = ({ session, projectId }) => {
+function SessionListItems({ session, projectId, items, guests, runGuest, unavailable, hint }: {
+  session: Session;
+  projectId: string | null;
+  items: SessionShortcut[];
+  guests: GuestActionEntry[];
+  runGuest: (entry: GuestActionEntry) => void;
+  unavailable: string | null;
+  hint?: string;
+}) {
   const { t } = useI18n();
-  const leads = useProjectLeads(projectId, session.id);
-  return leads.map((lead) => {
-    const avatar = getLeadAvatar(lead);
-    return (
-      <ContextMenuItem key={lead.id} onClick={() => { void handSessionToLead(session.id, lead.id).catch(() => toast.error(t('sessions.sidebar.session.handToLead.failed'))); }}>
-        {avatar ? <LeadAvatarIcon sessionId={lead.id} avatar={avatar} className="me-1 size-4" /> : null}
-        <span className="min-w-0 max-w-[15rem] truncate">{t('sessions.sidebar.session.menu.handToNamedLead', { title: lead.title || t('sessions.sidebar.session.untitled') })}</span>
-      </ContextMenuItem>
-    );
-  });
-};
+  const avatar = getLeadAvatar(session);
+  const canLead = !session.parentID && !isOperatorChildSession(session);
+  const leads = useProjectLeads(canLead && !avatar ? projectId : null, session.id);
+  const appearance = canLead && avatar;
+  return (
+    <MenuAvailability reason={unavailable}>
+      {items.map(({ icon, label, run }) => run ? (
+        <ContextMenuItem key={icon} onClick={run}>
+          <Icon name={icon} className="size-5 text-foreground" />
+          {label}
+        </ContextMenuItem>
+      ) : null)}
+      {hint && <div className="max-w-60 px-2 typography-meta text-muted-foreground">{hint}</div>}
+      {appearance && (
+        <ContextMenuItem onClick={() => openLeadAppearance(session, null)}>
+          <LeadAvatarIcon sessionId={session.id} avatar={appearance} className="size-5" />
+          {t('sessions.sidebar.session.menu.leadAppearance')}
+        </ContextMenuItem>
+      )}
+      {leads.map((lead) => {
+        const face = getLeadAvatar(lead);
+        return (
+          <ContextMenuItem key={lead.id} onClick={() => { void handSessionToLead(session.id, lead.id).catch(() => toast.error(t('sessions.sidebar.session.handToLead.failed'))); }}>
+            {face && <LeadAvatarIcon sessionId={lead.id} avatar={face} className="size-5" />}
+            <span className="min-w-0 break-words">{t('sessions.sidebar.session.menu.handToNamedLead', { title: lead.title || t('sessions.sidebar.session.untitled') })}</span>
+          </ContextMenuItem>
+        );
+      })}
+      {guests.map((entry) => (
+        <ContextMenuItem key={`${entry.guest.id}:${entry.action.id}`} onClick={() => runGuest(entry)}>
+          <GuestIcon icon={entry.icon} iconSrc={entry.iconSrc} className="size-5" />
+          <span className="min-w-0 break-words">{entry.action.label}</span>
+        </ContextMenuItem>
+      ))}
+    </MenuAvailability>
+  );
+}
 
 export const MobileSessionRow: React.FC<{
   row: SessionRowModel;
@@ -96,6 +131,9 @@ export const MobileSessionRow: React.FC<{
   const session = node.session;
   const directory = getSessionDirectory(session);
   const unavailable = useMachineActionUnavailable(directory);
+  const grid = useSessionDisplayStore((s) => s.mobileSessionGrid);
+  const [tap, setTap] = React.useState<SessionTap | null>(null);
+  const move = useMobileMoveToProject(session, row.archived);
   const { revealed, armed, renaming } = useMobileRowSwipe(row.key);
   const title = session.title?.trim() || t('mobile.sessions.untitled');
   const aiRename = useSessionAiRenameAction(session.id, session.directory, revealed || renaming);
@@ -183,12 +221,17 @@ export const MobileSessionRow: React.FC<{
     : undefined;
 
   const setRevealed = (next: boolean) => useMobileSidebarRowsStore.getState().setRevealed(row.key, next);
-  const select = () => {
+  const openSession = () => selectMobileSession(session, row.projectId, actions.close);
+  const select = (event: React.MouseEvent) => {
     if (revealed) {
       setRevealed(false);
       return;
     }
-    selectMobileSession(session, row.projectId, actions.close);
+    if (grid && event.detail > 0) {
+      setTap({ id: session.id, x: event.clientX, y: event.clientY, time: event.timeStamp });
+    } else {
+      openSession();
+    }
   };
   const stopRename = () => useMobileSidebarRowsStore.getState().stopRename();
   const guestActions = guestSessionActions(useGuestActions([directory, projectRoot]), isCurrent);
@@ -243,7 +286,7 @@ export const MobileSessionRow: React.FC<{
   const titleText = (
     <Title {...(inWorkZone ? {
       type: 'button' as const,
-      onClick: (event: React.MouseEvent) => { event.stopPropagation(); select(); },
+      onClick: (event: React.MouseEvent) => { event.stopPropagation(); select(event); },
     } : {})} dir="auto" className={cn('block min-w-0 truncate oc-ui-start-align typography-ui-label', !(inWorkZone && toggle) && 'flex-1', inWorkZone && 'text-start [--oc-mobile-button-min-height:0px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', mobileSessionTitleClass({ active: highlighted, repeat: row.repeat, unread: showUnread, running: isStreaming, pending: pendingRequests }))}>
       {title}
     </Title>
@@ -345,64 +388,60 @@ export const MobileSessionRow: React.FC<{
     </>;
   }
 
-  const menu = (
-    <MenuAvailability reason={unavailable}>
-      <SessionReadMenuItem sessionId={session.id} Item={ContextMenuItem} showShortcut={false} />
-      <ContextMenuItem onClick={() => useMobileSidebarRowsStore.getState().startRename(row.key)}>
-        <Icon name="edit" className="me-1 size-4" />
-        {t('sessions.sidebar.session.menu.rename')}
-      </ContextMenuItem>
-      {pin ? (
-        <ContextMenuItem onClick={pin.onToggle}>
-          <Icon name={pin.pinned ? 'unpin' : 'pushpin'} className="me-1 size-4" />
-          {pin.pinned ? t('sessions.sidebar.session.menu.unpin') : t('sessions.sidebar.session.menu.pin')}
-        </ContextMenuItem>
-      ) : null}
-      {work ? (
-        <ContextMenuItem onClick={work.onToggle}>
-          <Icon name={work.inWork ? 'check' : 'eye'} className="me-1 size-4" />
-          {work.inWork ? t('sessions.sidebar.session.work.markDone') : t('sessions.sidebar.session.work.track')}
-        </ContextMenuItem>
-      ) : pinBlocksWork ? <TrackBlockedByPinItem Item={ContextMenuItem} touch /> : null}
-      {topLevel && !isOperatorChildSession(session) ? (
-        <ContextMenuItem onClick={() => { void setSessionLead(session.id, directory || null, !leadAvatar).catch(() => toast.error(t('sessions.sidebar.session.lead.failed'))); }}>
-          <Icon name="lead" className="me-1 size-4" />
-          {leadAvatar ? t('sessions.sidebar.session.menu.stopLead') : t('sessions.sidebar.session.menu.makeLead')}
-        </ContextMenuItem>
-      ) : null}
-      {topLevel && !isOperatorChildSession(session) && leadAvatar ? (
-        <ContextMenuItem onClick={() => openLeadAppearance(session, null)}>
-          <LeadAvatarIcon sessionId={session.id} avatar={leadAvatar} className="me-1 size-4" />
-          {t('sessions.sidebar.session.menu.leadAppearance')}
-        </ContextMenuItem>
-      ) : null}
-      {topLevel && !isOperatorChildSession(session) && !leadAvatar ? <HandToLeadItems session={session} projectId={row.projectId ?? null} /> : null}
-      {isOperatorChildSession(session) ? (
-        <ContextMenuItem onClick={() => { void takeOverSession(session.id, directory || null).catch(() => toast.error(t('sessions.sidebar.session.takeOver.failed'))); }}>
-          <Icon name="user" className="me-1 size-4" />
-          {t('sessions.sidebar.session.menu.takeOver')}
-        </ContextMenuItem>
-      ) : null}
-      <ContextMenuItem onClick={() => { void copySessionLink(session.id, t); }}>
-        <Icon name="link" className="me-1 size-4" />
-        {t('sessions.sidebar.session.menu.copySessionLink')}
-      </ContextMenuItem>
-      <ContextMenuItem onClick={() => { void runMobileSubtreeAction('archive', session, t); }}>
-        <Icon name="archive" className="me-1 size-4" />
-        {t('sessions.sidebar.bulkActions.archive')}
-      </ContextMenuItem>
-      {guestActions.length > 0 ? <ContextMenuSeparator /> : null}
-      {guestActions.map((entry) => (
-        <ContextMenuItem key={`${entry.guest.id}:${entry.action.id}`} onClick={() => runGuestAction(entry)}>
-          <GuestIcon icon={entry.icon} iconSrc={entry.iconSrc} className="me-1 size-4" />
-          {entry.action.label}
-        </ContextMenuItem>
-      ))}
-    </MenuAvailability>
-  );
+  const renderMenu = (point: SessionTap | null) => {
+    const readIconName = isUnread ? 'mail-open' : 'mail';
+    const read: SessionShortcut = {
+      icon: readIconName,
+      label: isUnread ? t('sessions.sidebar.session.menu.markRead') : t('sessions.sidebar.session.menu.markUnread'),
+      caption: isUnread ? t('mobile.sessions.grid.read') : t('mobile.sessions.grid.unread'),
+      run: canSessionBeUnread(session) ? () => toggleSessionRead(session.id, isUnread, t) : undefined,
+    };
+    const rename: SessionShortcut = { icon: 'edit', label: t('sessions.sidebar.session.menu.rename'), run: () => useMobileSidebarRowsStore.getState().startRename(row.key) };
+    const track: SessionShortcut = {
+      icon: work?.inWork ? 'check' : 'eye',
+      label: work?.inWork ? t('sessions.sidebar.session.work.markDone') : t('sessions.sidebar.session.work.track'),
+      caption: work?.inWork ? undefined : t('mobile.sessions.grid.track'),
+      run: work?.onToggle,
+    };
+    const archive: SessionShortcut = { icon: 'archive', label: t('sessions.sidebar.bulkActions.archive'), run: () => { void runMobileSubtreeAction('archive', session, t); } };
+    const pinItem: SessionShortcut = { icon: pin?.pinned ? 'unpin' : 'pushpin', label: pin?.pinned ? t('sessions.sidebar.session.menu.unpin') : t('sessions.sidebar.session.menu.pin'), run: pin?.onToggle };
+    const lead: SessionShortcut = isOperatorChildSession(session) ? {
+      icon: 'user', label: t('sessions.sidebar.session.menu.takeOver'),
+      run: () => { void takeOverSession(session.id, directory || null).catch(() => toast.error(t('sessions.sidebar.session.takeOver.failed'))); },
+    } : {
+      icon: 'lead', label: leadAvatar ? t('sessions.sidebar.session.menu.stopLead') : t('sessions.sidebar.session.menu.makeLead'),
+      run: topLevel ? () => { void setSessionLead(session.id, directory || null, !leadAvatar).catch(() => toast.error(t('sessions.sidebar.session.lead.failed'))); } : undefined,
+    };
+    const link: SessionShortcut = { icon: 'link', label: t('sessions.sidebar.session.menu.copySessionLink'), run: () => { void copySessionLink(session.id, t); } };
+    const hint = pinBlocksWork ? t('sessions.sidebar.session.menuHint.trackPinnedTouch') : undefined;
+    const list = <SessionListItems
+      session={session}
+      projectId={row.projectId ?? null}
+      guests={guestActions}
+      runGuest={runGuestAction}
+      unavailable={unavailable}
+      hint={point ? undefined : hint}
+      items={point ? [pinItem, link, lead] : [read, rename, pinItem, track, lead, link, archive]}
+    />;
+    if (!point) return list;
+    return (
+      <SessionTileMenu
+        tap={point}
+        close={() => setTap(null)}
+        open={openSession}
+        remove={() => { void runMobileSubtreeAction('delete', session, t); }}
+        title={title}
+        unavailable={unavailable}
+        hint={hint}
+        shortcuts={[archive, rename, read, track,
+          { icon: 'file-copy', label: t('sessions.sidebar.session.menu.copyId'), caption: t('mobile.sessions.grid.copy'), run: () => { void copySessionId(session.id, t); } },
+          { icon: 'folder-received', label: t('mobile.sessions.grid.move'), run: move.open },
+        ]}
+      >{list}</SessionTileMenu>
+    );
+  };
 
-  return (
-    <MobileRowMenu disabled={renaming || revealed} menu={menu}>
+  const swipeRow = (
     <MobileSwipeActionsRow
       actionsWidth={unavailable ? 0 : ROW_ACTIONS_WIDTH + (work ? ROW_ACTION_SLOT_WIDTH : 0) + (pin ? ROW_ACTION_SLOT_WIDTH : 0)}
       revealed={revealed}
@@ -436,6 +475,14 @@ export const MobileSessionRow: React.FC<{
         ? <div className="relative flex w-full min-w-0 items-center" onClick={select}>{content}</div>
         : content}
     </MobileSwipeActionsRow>
+  );
+  return grid ? <>
+    {swipeRow}
+    {tap?.id === session.id && renderMenu(tap)}
+    {move.picker}
+  </> : (
+    <MobileRowMenu blockOutsideTap disabled={renaming || revealed} menu={renderMenu(null)}>
+      {swipeRow}
     </MobileRowMenu>
   );
 };

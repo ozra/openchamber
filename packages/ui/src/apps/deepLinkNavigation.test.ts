@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import type { DeepLinkIntent } from './deepLinks';
 import { useInputStore } from '@/sync/input-store';
 import { useSessionUIStore } from '@/sync/session-ui-store';
+import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useOpenChamberAccountStore } from '@/stores/useOpenChamberAccountStore';
 
 import { createDeepLinkQueue, notificationTapIntent, openDeepLinkUrl, openShortcutSession, routeAccountLinksToWelcome, type InstanceTarget, type NotificationTapData } from './deepLinkNavigation';
@@ -145,6 +146,19 @@ test('a tap on a cold start connects its own server instead of waiting for the l
   expect(queue.hasPendingSession()).toBe(false);
   await queue.setReady('initialized', switchToServer);
   expect(opened).toEqual(['ses-b']);
+});
+
+test('a plain launcher shortcut waits for the project picker when enabled', () => {
+  const before = useSessionUIStore.getState().newSessionDraft;
+  useSessionDisplayStore.setState({ pickProjectOnNewSession: true });
+  try {
+    openShortcutSession({ type: 'shortcut-new-session' });
+    expect(useSessionUIStore.getState().choosingSessionProject).toBe(true);
+    expect(useSessionUIStore.getState().newSessionDraft).toBe(before);
+  } finally {
+    useSessionDisplayStore.setState({ pickProjectOnNewSession: false });
+    useSessionUIStore.setState({ choosingSessionProject: false });
+  }
 });
 
 test('the Dictate quick action asks only the draft it opens to record', () => {

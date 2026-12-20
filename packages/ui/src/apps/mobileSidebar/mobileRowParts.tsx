@@ -50,7 +50,7 @@ export const MobileSlotChevron: React.FC<{ slotLeft: number; children: React.Rea
 
 export const MobileTwoLineLayout: React.FC<{
   indent: number;
-  onSelect?: () => void;
+  onSelect?: React.MouseEventHandler<HTMLButtonElement>;
   ariaLabel?: string;
   chevron: React.ReactNode;
   firstLine: React.ReactNode;

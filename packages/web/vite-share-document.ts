@@ -85,6 +85,7 @@ async function buildShareDocument({ uiSource, aliases, react }: Options): Promis
 }
 
 export function shareDocumentPlugin(options: Options): Plugin {
+  let prebuild = false;
   let cached: Promise<string> | null = null;
   const bundle = () => {
     cached ??= buildShareDocument(options).catch((error) => {
@@ -95,8 +96,17 @@ export function shareDocumentPlugin(options: Options): Plugin {
   };
   return {
     name: 'openchamber-share-document',
+    configResolved(config) {
+      prebuild = config.command === 'build' && !config.build.watch;
+    },
+    async buildStart() {
+      if (prebuild) {
+        cached = null;
+        await bundle();
+      }
+    },
     async generateBundle() {
-      this.emitFile({ type: 'asset', fileName: SHARE_DOCUMENT_FILE, source: await buildShareDocument(options) });
+      this.emitFile({ type: 'asset', fileName: SHARE_DOCUMENT_FILE, source: await (prebuild ? bundle() : buildShareDocument(options)) });
     },
     configureServer(server) {
       server.watcher.on('change', (file) => {

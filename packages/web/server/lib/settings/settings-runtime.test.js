@@ -1849,6 +1849,39 @@ describe('settings runtime: per-surface profile keys', () => {
   // document with the changes, the real merge keeps the current document.
   const createMergingRuntime = () => createRuntime({ mergePersistedSettings: (current, changes) => ({ ...current, ...changes }) });
 
+  it('keeps new session project choices independent on desktop and mobile', async () => {
+    const { runtime, cleanup } = await createMergingRuntime();
+    try {
+      const mobile = { pickProjectOnNewSession: true, focusProjectSearchOnNewSession: true };
+      const desktop = { pickProjectOnNewSession: false, focusProjectSearchOnNewSession: false };
+      await runtime.persistSettings(mobile, { surface: 'mobile' });
+      await runtime.persistSettings(desktop, { surface: 'desktop' });
+      expect(await runtime.readSettingsFromDisk({ surface: 'mobile' })).toMatchObject(mobile);
+      expect(await runtime.readSettingsFromDisk({ surface: 'desktop' })).toMatchObject(desktop);
+      const web = await runtime.readSettingsFromDisk({ surface: 'web' });
+      expect(web.pickProjectOnNewSession).toBeUndefined();
+      expect(web.focusProjectSearchOnNewSession).toBeUndefined();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('keeps mobile grid labels off across menu style changes', async () => {
+    const { runtime, cleanup } = await createMergingRuntime();
+    try {
+      await runtime.persistSettings({ mobileSessionGridLabels: false }, { surface: 'mobile' });
+      for (const mobileSessionGrid of [false, true]) {
+        await runtime.persistSettings({ mobileSessionGrid }, { surface: 'mobile' });
+        expect(await runtime.readSettingsFromDisk({ surface: 'mobile' })).toMatchObject({ mobileSessionGrid, mobileSessionGridLabels: false });
+      }
+      const desktop = await runtime.readSettingsFromDisk({ surface: 'desktop' });
+      expect(desktop.mobileSessionGrid).toBeUndefined();
+      expect(desktop.mobileSessionGridLabels).toBeUndefined();
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('persists archive button choices per surface without seeding other surfaces', async () => {
     const { runtime, tempRoot, cleanup } = await createMergingRuntime();
     try {
