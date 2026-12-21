@@ -1,15 +1,14 @@
 import React from 'react';
+import { isIMECompositionEvent } from '@/lib/ime';
+import { shortcutRegistry } from '@/lib/shortcuts';
 import { useUIStore } from '@/stores/useUIStore';
 import type { useChatTurnNavigation } from '../hooks/useChatTurnNavigation';
 
-const CHAT_NAVIGATION_IGNORED_TARGET_SELECTOR = [
-    'a[href]',
-    'button',
+const LOCAL_NAVIGATION_TARGETS = [
     'input',
     'select',
     'textarea',
     '[contenteditable="true"]',
-    '[role="button"]',
     '[role="combobox"]',
     '[role="dialog"]',
     '[role="listbox"]',
@@ -19,6 +18,20 @@ const CHAT_NAVIGATION_IGNORED_TARGET_SELECTOR = [
     '[role="textbox"]',
     '[data-radix-popper-content-wrapper]',
 ].join(',');
+
+const CHAT_NAVIGATION_IGNORED_TARGET_SELECTOR = `a[href],button,[role="button"],${LOCAL_NAVIGATION_TARGETS}`;
+
+const LOCAL_PAGE_TARGETS = [
+    LOCAL_NAVIGATION_TARGETS, '[contenteditable="plaintext-only"]', '.cm-editor', '[data-terminal-owner]', '[data-diff-virtual-root]',
+    '[role="slider"]', '[role="spinbutton"]', '[role="tree"]',
+].join(',');
+
+export const ownsChatPageKey = (target: Element | null, scrollContainer: HTMLElement): boolean => {
+    if (target?.closest(LOCAL_PAGE_TARGETS)) return false;
+    const column = target?.closest('[data-chat-column]');
+    if (column) return column === scrollContainer.closest('[data-chat-column]');
+    return !target?.closest('[data-context-panel]') && !scrollContainer.closest('[data-chat-column="pinned"]');
+};
 
 const isHTMLElement = (target: EventTarget | null): target is HTMLElement => {
     return target instanceof HTMLElement;
@@ -77,11 +90,13 @@ export const useChatKeyboardNavigation = ({
     isDesktopExpandedInput,
     navigation,
     scrollRef,
+    pageChat,
 }: {
     currentSessionId: string | null;
     isDesktopExpandedInput: boolean;
     navigation: ReturnType<typeof useChatTurnNavigation>;
     scrollRef: React.RefObject<HTMLDivElement | null>;
+    pageChat?: (direction: 'up' | 'down') => boolean;
 }): void => {
     React.useEffect(() => {
         if (typeof window === 'undefined' || !currentSessionId || isDesktopExpandedInput) {
@@ -89,11 +104,12 @@ export const useChatKeyboardNavigation = ({
         }
 
         const handleChatTurnKeyDown = (event: KeyboardEvent) => {
-            if (event.defaultPrevented || event.isComposing) {
+            if (event.defaultPrevented || isIMECompositionEvent(event)) {
                 return;
             }
 
-            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+            const page = event.key === 'PageUp' || event.key === 'PageDown';
+            if (!page && event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
                 return;
             }
 
@@ -106,6 +122,12 @@ export const useChatKeyboardNavigation = ({
             }
 
             const scrollContainer = scrollRef.current;
+            if (page) {
+                if (!pageChat || !scrollContainer || shortcutRegistry.isSuspended()) return;
+                if (!ownsChatPageKey(document.activeElement, scrollContainer)) return;
+                if (pageChat(event.key === 'PageUp' ? 'up' : 'down')) event.preventDefault();
+                return;
+            }
             if (shouldIgnoreChatNavigationForFocus(document.activeElement, scrollContainer)) {
                 return;
             }
@@ -123,5 +145,5 @@ export const useChatKeyboardNavigation = ({
         return () => {
             window.removeEventListener('keydown', handleChatTurnKeyDown);
         };
-    }, [currentSessionId, isDesktopExpandedInput, navigation, scrollRef]);
+    }, [currentSessionId, isDesktopExpandedInput, navigation, scrollRef, pageChat]);
 };

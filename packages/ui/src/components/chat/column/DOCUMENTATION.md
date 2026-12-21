@@ -19,6 +19,8 @@ The column binds one shown session to its transcript, composer, navigation, load
 
 ## Invariants
 
+- Plain PageUp and PageDown use the focused chat column, or the main chat from ordinary controls outside a column. The composer routes them before CodeMirror moves the caret. The window handler leaves editors and special views alone so it cannot reclaim a key a composer mode declined.
+
 - `LeadPool` uses the same summary in all directions and a linked direction.
   Only an expanded card requests its queue. Only an expanded task requests
   its evidence. The pool revision from the live Overview drives both reads;

@@ -184,6 +184,7 @@ const sdk = OpenCode.make({
 const runtimeAPIs = { runtime: { platform: 'web', isDesktop: false, isVSCode: false }, sourceControl: {} } as RuntimeAPIs;
 
 const { useSessionUIStore } = await import('@/sync/session-ui-store');
+const { useUIStore } = await import('@/stores/useUIStore');
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
 useProjectsStore.setState({ projects: [{ id: 'project', path: '/workspace' }] });
 const { dispatchPromptHistorySearch } = await import('../composer/state/promptHistorySearchRoute');
@@ -849,7 +850,70 @@ const typeKeys = (view: CodeMirrorView, text: string) => {
   }
 };
 
-test('Enter pressed right after the last key sends the whole text', async () => {
+test('Submit prompt follows the focused editor and its shortcut override', async () => {
+  const { useKeyboardShortcuts } = await import('@/hooks/useKeyboardShortcuts');
+  const Shortcuts = () => { useKeyboardShortcuts(); return null; };
+  const sent: string[] = [];
+  const { sendMessage } = useSessionUIStore.getState();
+  const { currentProviderId, currentModelId } = useConfigStore.getState();
+  const { shortcutOverrides } = useUIStore.getState();
+  useSessionUIStore.setState({ sendMessage: async (content: string) => { sent.push(content); } });
+  useConfigStore.setState({ currentProviderId: 'provider', currentModelId: 'model' });
+  try {
+    await countComposerRenders('session', async (view) => {
+      const press = (key: string, init?: KeyboardEventInit) =>
+        view.contentDOM.dispatchEvent(keyEvent(key, { altKey: true, ...init }));
+      await act(async () => {
+        view.contentDOM.focus();
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '' } });
+        typeKeys(view, '/');
+      });
+      await act(async () => {
+        expect(press('s')).toBe(true);
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '' } });
+      });
+      await act(async () => {
+        typeKeys(view, 'first');
+        expect(document.body.dispatchEvent(keyEvent('s', { altKey: true }))).toBe(true);
+        expect(press('s', { isComposing: true })).toBe(true);
+        expect(press('s')).toBe(false);
+      });
+      await flushFrames();
+      expect(sent).toEqual(['first']);
+      await act(async () => {
+        useUIStore.setState({ shortcutOverrides: { submit_prompt: 'alt+j' } });
+        view.contentDOM.focus();
+        typeKeys(view, 'second');
+        expect(press('s')).toBe(true);
+        expect(press('j')).toBe(false);
+      });
+      await flushFrames();
+      expect(sent).toEqual(['first', 'second']);
+      await act(async () => {
+        typeKeys(view, 'third');
+        view.contentDOM.dispatchEvent(keyEvent('Enter', { ctrlKey: true }));
+      });
+      await flushFrames();
+      expect(sent).toEqual(['first', 'second', 'third']);
+    }, <Shortcuts />);
+  } finally {
+    useUIStore.setState({ shortcutOverrides });
+    useSessionUIStore.setState({ sendMessage });
+    useConfigStore.setState({ currentProviderId, currentModelId });
+  }
+});
+
+const testWithEnterToSend = (name: string, run: () => Promise<void>) => test(name, async () => {
+  const { enterToSend } = useUIStore.getState();
+  useUIStore.setState({ enterToSend: true });
+  try {
+    await run();
+  } finally {
+    useUIStore.setState({ enterToSend });
+  }
+});
+
+testWithEnterToSend('Enter pressed right after the last key sends the whole text', async () => {
   const sent: string[] = [];
   const sendMessage = useSessionUIStore.getState().sendMessage;
   const config = useConfigStore.getState();
@@ -872,7 +936,7 @@ test('Enter pressed right after the last key sends the whole text', async () => 
   }
 });
 
-test('a stream blip without a health verdict still probes and sends the draft', async () => {
+testWithEnterToSend('a stream blip without a health verdict still probes and sends the draft', async () => {
   const sent: string[] = [];
   const sendMessage = useSessionUIStore.getState().sendMessage;
   const config = useConfigStore.getState();
@@ -901,7 +965,7 @@ test('a stream blip without a health verdict still probes and sends the draft', 
   }
 });
 
-test('an outage blocks Enter and preserves the draft but the shared Stop path still aborts', async () => {
+testWithEnterToSend('an outage blocks Enter and preserves the draft but the shared Stop path still aborts', async () => {
   const sent: string[] = [];
   const sendMessage = useSessionUIStore.getState().sendMessage;
   const config = useConfigStore.getState();

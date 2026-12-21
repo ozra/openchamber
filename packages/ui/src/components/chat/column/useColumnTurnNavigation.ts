@@ -5,7 +5,7 @@ import { useUIStore } from '@/stores/useUIStore';
 import { useChatTurnNavigation } from '../hooks/useChatTurnNavigation';
 import type { useChatSurfaceMode } from '../useChatSurfaceMode';
 import type { useChatTimelineController } from '../hooks/useChatTimelineController';
-import { hasBlockingChatOverlay, useChatKeyboardNavigation } from './chatKeyboardNavigation';
+import { hasBlockingChatOverlay } from './chatKeyboardNavigation';
 import { useKeybind } from '@/hooks/useKeybind';
 import type { MessageListHandle } from '../MessageList';
 import type { TimelineRailMessageTarget } from '../components/timelineRail/TimelineRail';
@@ -28,7 +28,6 @@ export const useColumnTurnNavigation = ({
     isDesktopExpandedInput,
     currentSessionId,
     timelineController,
-    scrollRef,
     messageListRef,
     onManualNavigation,
 }: {
@@ -38,7 +37,6 @@ export const useColumnTurnNavigation = ({
     isDesktopExpandedInput: boolean;
     currentSessionId: string | null;
     timelineController: ReturnType<typeof useChatTimelineController>;
-    scrollRef: React.RefObject<HTMLDivElement | null>;
     messageListRef: React.RefObject<MessageListHandle | null>;
     onManualNavigation: () => void;
 }): ColumnTurnNavigation => {
@@ -88,8 +86,6 @@ export const useColumnTurnNavigation = ({
             useUIStore.getState().setPromptNavigatorPanelOpen(false);
         }
     }, [pinned, showPromptNavigator]);
-
-    useChatKeyboardNavigation({ currentSessionId, isDesktopExpandedInput, navigation, scrollRef });
 
     useKeybind('scroll_chat_history_up', () => (
         hasBlockingChatOverlay() ? false : timelineController.scrollByViewportPage('up')

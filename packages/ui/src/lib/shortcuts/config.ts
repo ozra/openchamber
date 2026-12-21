@@ -46,6 +46,13 @@ const SHORTCUT_GROUPS = {
         'settings.openchamber.keyboardShortcuts.action.scroll_chat_history_down.label',
     },
     {
+      id: 'submit_prompt',
+      defaultBinding: 'alt+s',
+      singleChord: true,
+      customizable: true,
+      settingsLabelKey: 'settings.openchamber.keyboardShortcuts.action.submit_prompt.label',
+    },
+    {
       id: 'search_prompt_history',
       defaultBinding: 'mod+arrowup',
       customizable: true,

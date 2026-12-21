@@ -1,4 +1,6 @@
 import React from 'react';
+import { useKeybind } from '@/hooks/useKeybind';
+import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
 import { usePendingDraftDictation } from '@/hooks/usePendingDraftDictation';
 import { usePendingSharedDraftContent } from '@/hooks/usePendingSharedDraftContent';
 import { useI18n } from '@/lib/i18n';
@@ -206,6 +208,10 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
         mobileActions, sessionScope, sessionLifecycle, editorActions, queueState, queueActions: sending,
         draftHistory, sendAvailability, submission: sending,
         pageChat: expansion.isComposerExpanded || draftHistory.isPromptHistorySearchOpen ? undefined : pageChat,
+    });
+    useKeybind('submit_prompt', (event) => {
+        if (runtime.isVSCode || isMobileSurfaceRuntime() || draftHistory.isPromptHistorySearchOpen) return false;
+        return keyHandler.handleSubmitShortcut(event);
     });
     const editorHandlers = useComposerEditorHandlers({
         editorActions, createComposerKeyHandler: keyHandler, largePasteState, editorState, mobileShell,

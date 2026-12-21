@@ -78,6 +78,11 @@ export function getEffectiveShortcutCombo(
     if (isValidShortcutCombo(normalized)) return normalized;
   }
 
+  if (action.id === 'submit_prompt' && overrides) {
+    for (const id in overrides) {
+      if (getShortcutConflict(defaultBinding, overrides[id]) && getShortcutAction(id)?.customizable) return '';
+    }
+  }
   return defaultBinding;
 }
 

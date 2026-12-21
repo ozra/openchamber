@@ -69,6 +69,16 @@ describe('shortcut schema', () => {
     expect(getShortcutAction('focus_input')?.category).toBe('session');
   });
 
+  test('the new submit default yields to saved shortcuts, including sequence leaders', () => {
+    expect(getEffectiveShortcutCombo('submit_prompt', {})).toBe('alt+s');
+    for (const binding of ['alt+s', 'alt+s t']) {
+      const saved = { open_timeline_dialog: binding };
+      expect(getEffectiveShortcutCombo('submit_prompt', saved)).toBe('');
+      expect(getEffectiveShortcutCombo('submit_prompt', { ...saved, submit_prompt: 'alt+j' })).toBe('alt+j');
+    }
+    expect(getEffectiveShortcutCombo('submit_prompt', { submit_prompt: UNASSIGNED_SHORTCUT })).toBe('');
+  });
+
   test('exposes prompt history search as a customizable session shortcut', () => {
     const action = getShortcutAction('search_prompt_history');
 

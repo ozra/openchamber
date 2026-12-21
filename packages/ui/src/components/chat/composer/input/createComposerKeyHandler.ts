@@ -67,6 +67,25 @@ export function createComposerKeyHandler({
     const { pendingFirstSend, isPageWaiting, getCurrentInputSnapshot } = sendAvailability;
     const { handleSubmit } = submission;
 
+    const submit = (sendNow: boolean) => {
+        if (pendingFirstSend) return;
+        const canQueue = !isBtwActive && !isPageWaiting && inputMode === 'normal' && getCurrentInputSnapshot().hasContent && currentSessionId && (currentSessionPhase !== 'idle' || autoReviewRunning);
+        if (sendNow || !canQueue) {
+            handleSubmit();
+        } else if (followUpBehavior === 'queue') {
+            void handleQueueMessage();
+        } else {
+            handleSubmit({ delivery: 'steer' });
+        }
+    };
+
+    const handleSubmitShortcut = (event: KeyboardEvent) => {
+        if (event.defaultPrevented || isIMECompositionEvent(event) || openAutocomplete !== null
+            || event.target !== document.activeElement || !composerRef.current?.isFocused()) return false;
+        submit(false);
+        return true;
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
         if (isIMECompositionEvent(e)) {
             largeTextPasteGesture.invalidate();
@@ -258,28 +277,12 @@ export function createComposerKeyHandler({
             altKey: e.altKey,
         })) {
             e.preventDefault();
-            if (pendingFirstSend) return;
-
-
-            const canQueue = !isBtwActive && !isPageWaiting && inputMode === 'normal' && getCurrentInputSnapshot().hasContent && currentSessionId && (currentSessionPhase !== 'idle' || autoReviewRunning);
-
-            if (followUpBehavior === 'queue') {
-                if (sendNow || !canQueue) {
-                    handleSubmit();
-                } else {
-                    void handleQueueMessage();
-                }
-            } else {
-                if (sendNow || !canQueue) {
-                    handleSubmit();
-                } else {
-                    handleSubmit({ delivery: 'steer' });
-                }
-            }
+            submit(sendNow);
         }
     };
 
     return {
         handleKeyDown,
+        handleSubmitShortcut,
     };
 }

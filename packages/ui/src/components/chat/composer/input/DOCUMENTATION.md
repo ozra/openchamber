@@ -48,6 +48,9 @@ preferences are inputs to these owners.
 - Input handlers read the live document even before React renders the previous
   key. IME composition bypasses autocomplete interception, including WebKit's
   keyCode 229 fallback.
+- Submit prompt uses the focused web or desktop editor's normal follow-up
+  policy. It yields to composition and pickers. Its binding takes one chord
+  because a sequence could consume its first key outside the editor.
 - A picked command goes into the editor directly. Command rows select on the
   touch `pointerup` and keep editor focus, so a keyboard that composes the typed
   word is still composing then, and the controlled writeback holds every write

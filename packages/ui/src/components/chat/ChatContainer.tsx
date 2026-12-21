@@ -17,7 +17,7 @@ import { useDeviceInfo } from '@/lib/device';
 import { useI18n } from '@/lib/i18n';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { getClientPlatform } from '@/lib/platform';
-import { hasBlockingChatOverlay } from './column/chatKeyboardNavigation';
+import { hasBlockingChatOverlay, useChatKeyboardNavigation } from './column/chatKeyboardNavigation';
 import { SEMANTIC_TYPOGRAPHY, VSCODE_TYPOGRAPHY, getScaledTypographyStyle } from '@/lib/typography';
 import { ChatSearchBar } from './search/ChatSearchBar';
 import { WorkStatusPanel } from './work-status/WorkStatusPanel';
@@ -286,7 +286,6 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         isDesktopExpandedInput,
         currentSessionId,
         timelineController,
-        scrollRef,
         messageListRef,
         onManualNavigation,
     });
@@ -312,6 +311,11 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         clearMaterializedDraftSession,
         working: sessionIsWorking && !projection?.background,
     });
+    const platform = getClientPlatform();
+    const pageChat = active && !draftLayoutVisible && (platform === 'web' || platform === 'desktop')
+        ? timelineController.scrollByViewportPage
+        : undefined;
+    useChatKeyboardNavigation({ currentSessionId, isDesktopExpandedInput, navigation, scrollRef, pageChat });
     const scrollNodeRef = React.useMemo(() => ({ current: scrollNode }), [scrollNode]);
     useScrollShadow(scrollNodeRef, {
         observeMutations: false,
@@ -473,8 +477,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                         active={active}
                         scrollToBottomOnSend={scrollToBottomOnSend}
                         resumeToLatestInstant={resumeToLatestInstant}
-                        pageChat={active && !draftLayoutVisible && getClientPlatform() === 'web'
-                            ? (direction) => !hasBlockingChatOverlay() && timelineController.scrollByViewportPage(direction)
+                        pageChat={pageChat
+                            ? (direction) => !hasBlockingChatOverlay() && pageChat(direction)
                             : undefined}
                         scrollNode={scrollNode}
                     />
