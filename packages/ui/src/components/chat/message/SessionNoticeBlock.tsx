@@ -27,7 +27,7 @@ const PlainNoticeLine: React.FC<{ notice: SessionNotice; icon: IconName; iconCla
         <span className="flex-shrink-0" style={{ color: 'var(--tools-icon)' }}>
             <Icon name={icon} className={cn('h-3.5 w-3.5', iconClass)} />
         </span>
-        <span className={cn(ROW_TEXT_CLASS, 'min-w-0 truncate')} style={{ color: noticeColor(notice) }} title={title} dir="auto">
+        <span className={cn(ROW_TEXT_CLASS, 'min-w-0', notice.kind === 'instruction' ? 'font-sans tabular-nums [overflow-wrap:anywhere]' : 'truncate')} style={{ color: noticeColor(notice) }} title={title} dir="auto">
             {title}
         </span>
     </div>
@@ -82,7 +82,8 @@ const InstructionRow = ({ notice, blockId }: { notice: InstructionNotice; blockI
                 </span>
             </summary>
             {expanded && <div className="min-w-0 pb-2">
-                {notice.path && <div dir="auto" className="typography-code break-all text-muted-foreground">{notice.path}</div>}
+                {notice.path && <div dir="auto" className="typography-meta font-sans break-all text-muted-foreground">{notice.path}</div>}
+                {notice.note && <div className="typography-meta font-sans text-muted-foreground">{notice.note}</div>}
                 <pre dir="auto" className="typography-code leading-[var(--code-block-line-height)] max-h-[60vh] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] select-text">{notice.text}</pre>
             </div>}
         </details>
@@ -102,7 +103,7 @@ export const SessionNoticeBlock: React.FC<{ notice: SessionNotice; blockId: stri
     const { t } = useI18n();
     const openChatLink = useOpenChatLink(useEffectiveDirectory() ?? '');
     const repositoryUrls = useRepositoryUrlMatcher();
-    if (notice.kind === 'instruction') return <InstructionRow notice={notice} blockId={blockId} />;
+    if (notice.kind === 'instruction' && !notice.infoOnly) return <InstructionRow notice={notice} blockId={blockId} />;
     const line = sessionNoticeLine(notice, t, repositoryUrls);
     if (line.mode === 'plain') return <PlainNoticeLine notice={notice} icon={line.icon} iconClass={line.iconClass} title={line.title} />;
     if (line.mode === 'link') {

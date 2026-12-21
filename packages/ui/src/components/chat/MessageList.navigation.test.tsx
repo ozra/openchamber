@@ -7,6 +7,7 @@ import { SyncProvider } from '@/sync/sync-context';
 import type { MessageListHandle } from './MessageList';
 import { KeepAlive } from '@/components/ui/KeepAlive';
 import { ChatColumnSessionContext } from './chatColumnSession';
+import { ChatFileActionContext } from './chatFileEditor/chatFileActionContext';
 import { useChatTimelineScroll, type TimelineListHandle } from '@/hooks/useChatTimelineScroll';
 import { I18nProvider } from '@/lib/i18n';
 import { useUIStore } from '@/stores/useUIStore';
@@ -58,6 +59,7 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
     };
     const values = {
         window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, Element: dom.Element,
+        HTMLAnchorElement: dom.HTMLAnchorElement,
         Node: dom.Node, NodeList: dom.NodeList, SVGElement: dom.SVGElement, WheelEvent: dom.WheelEvent, CustomEvent: dom.CustomEvent,
         localStorage: dom.localStorage, sessionStorage: dom.sessionStorage,
         getComputedStyle: dom.getComputedStyle.bind(dom), ResizeObserver: dom.ResizeObserver, IntersectionObserver: dom.IntersectionObserver, MutationObserver: dom.MutationObserver,
@@ -68,12 +70,14 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
     for (const [name, value] of Object.entries(values)) Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
     const originalFetch = globalThis.fetch;
     let baselineRequests = 0;
+    let signedIn = true;
     let activeCompaction: string | null = null;
     globalThis.fetch = (input) => {
         const url = input instanceof Request ? input.url : String(input);
         if (!url.endsWith('/api/instruction-viewer/quote-navigation')) return new Promise(() => {});
         baselineRequests++;
         if (baselineRequests === 1) return Promise.resolve(new Response(null, { status: 403 }));
+        if (!signedIn) return Promise.resolve(new Response(null, { status: 401 }));
         return Promise.resolve(Response.json({
             status: 'ok', orderKnown: true,
             boundaries: { first: 'older-user', compactions: activeCompaction ? [activeCompaction] : [], active: activeCompaction },
@@ -120,6 +124,8 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
     let selectedTurn: string | undefined;
     let mobile = false;
     const jumps: string[] = [];
+    const edits: string[] = [];
+    let edit: ((path: string) => void) | null = null;
     const ref = React.createRef<MessageListHandle>();
     const host = document.createElement('div'); document.body.append(host);
     const root = createRoot(host);
@@ -157,7 +163,7 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
                     <SyncProvider sdk={sdk} directory="/repo">
                         <I18nProvider>
                             <ChatColumnSessionContext.Provider value={{ sessionId: 'quote-navigation', directory: '/repo' }}>
-                                <Harness />
+                                <ChatFileActionContext.Provider value={edit}><Harness /></ChatFileActionContext.Provider>
                             </ChatColumnSessionContext.Provider>
                         </I18nProvider>
                     </SyncProvider>
@@ -215,6 +221,8 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         await act(async () => useUIStore.setState({ showInstructionHistory: true }));
         for (let index = 0; index < 5; index += 1) await flush();
         expect(baselineRequests).toBe(1);
+        const failure = () => ref.current?.getTimelineLayout?.()?.entries[0];
+        expect(failure()).toMatchObject({ message: { info: { description: 'Access to instruction history denied' } } });
         await act(async () => window.dispatchEvent(new window.CustomEvent('openchamber:settings-synced', {
             detail: { settings: { showInstructionHistory: true } },
         })));
@@ -223,7 +231,7 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         const target = 'baseline:quote-navigation:file';
         const entries = ref.current?.getTimelineLayout?.()?.entries;
         expect(entries?.slice(0, 3).map(entry => entry.kind === 'ungrouped' && entry.message.info.id))
-            .toEqual(['reconstruction:quote-navigation', 'baseline:quote-navigation', target]);
+            .toEqual(['baseline:quote-navigation', 'reconstruction:quote-navigation', target]);
         const desktopWidth = Number.parseFloat(rail.querySelector<HTMLElement>('[role="option"]')!.style.width);
         mobile = true;
         await render();
@@ -253,11 +261,25 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         if (!details || !summary) throw new Error('Missing instruction disclosure');
         expect(summary.textContent).toContain('AGENTS.md');
         expect(summary.textContent).toContain('≈6 tokens');
+        expect(summary.textContent).not.toContain('private');
+        const header = notice('baseline:quote-navigation');
+        expect(header?.textContent).toContain('≈6 tokens');
+        expect(header?.querySelector('[aria-expanded]')).toBeNull();
+        expect(details.querySelector('button')).toBeNull();
+        edit = path => edits.push(path);
+        await render();
+        const action = details.querySelector<HTMLButtonElement>('button[aria-label="Edit current file: /repo/AGENTS.md"]');
+        if (!action) throw new Error('Missing instruction edit action');
+        await act(async () => action.click());
+        expect(edits).toEqual(['/repo/AGENTS.md']);
+        edit = null;
+        await render();
+        expect(details.querySelector('button')).toBeNull();
         expect(summary.getAttribute('aria-expanded')).toBe('false');
         await act(async () => summary.click());
         for (let index = 0; index < 30 && !details.querySelector('pre'); index += 1) await flush();
         expect(summary.getAttribute('aria-expanded')).toBe('true');
-        expect(details.querySelector('pre')?.textContent).toContain('<img src="private"> test');
+        expect(details.querySelector('pre')?.textContent?.trim()).toBe('<img src="private"> test');
         expect(details.querySelector('img')).toBeNull();
         await pointer('pointerdown', prompt);
         await pointer('pointermove', instruction);
@@ -283,6 +305,9 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         expect(notice('baseline:quote-navigation:compact')?.textContent).toContain('≈6 tokens');
         await act(async () => useUIStore.setState({ showInstructionHistory: false }));
         expect(host.textContent).not.toContain('AGENTS.md');
+        signedIn = false;
+        await act(async () => useUIStore.setState({ showInstructionHistory: true }));
+        expect(failure()).toMatchObject({ message: { info: { description: 'Sign in to view instruction history' } } });
     } finally {
         await act(async () => root.unmount());
         useUIStore.setState({ showReasoningTraces: previousReasoning, isPromptNavigatorPanelOpen: previousRailOpen, showInstructionHistory: previousInstructions });

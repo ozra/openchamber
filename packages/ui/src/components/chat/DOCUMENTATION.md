@@ -205,8 +205,8 @@ OpenCode access.
   inside the name's span, so the line cannot break between them.
 - File reference ranges parse before single-line suffixes so `:10-20` cannot
   truncate to `:10`. Fenced-output matching requires an extension-bearing path
-  and does not recognize backslash-separated Windows paths; inline-code
-  resolution reads the complete literal path and has no such limitation.
+  and keeps Windows drive letters and backslashes so editing targets the
+  referenced path. Inline code also accepts paths containing spaces.
 - Stat requests carry the session's directory header because the server's last
   browsed directory can differ. Directory-qualified cache keys use NUL to avoid
   path collisions; ambiguous basename matches remain plain text.

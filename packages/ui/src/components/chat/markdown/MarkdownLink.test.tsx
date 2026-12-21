@@ -73,17 +73,17 @@ test('editing sends local paths only after activation, without probing or reinte
   try {
     await act(async () => root.render(<I18nProvider>
       <ChatFileActionContext.Provider value={path => opened.push(path)}>
-        <MarkdownContent content={'[edit](src/my%20file.ts#L12) `/outside/note.md:8` [`local.md`](https://example.test/)'} directory="/repo" />
+        <MarkdownContent content={'[edit](src/my%20file.ts#L12) `/outside/note.md:8` [drive](C:/repo/my%20file.ts) [native](D:\\src\\file.ts) [`local.md`](https://example.test/)'} directory="/repo" />
       </ChatFileActionContext.Provider>
     </I18nProvider>));
     expect(requests.filter(url => url.includes('/fs/'))).toEqual([]);
     expect(opened).toEqual([]);
     expect(host.querySelector('a[href^="https"] [data-openchamber-file-link]')).toBeNull();
     await act(async () => {
-      host.querySelector('a')?.click();
+      host.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="https"])').forEach(link => link.click());
       host.querySelector('code')?.click();
     });
-    expect(opened).toEqual(['src/my file.ts', '/outside/note.md']);
+    expect(opened).toEqual(['src/my file.ts', 'C:/repo/my file.ts', 'D:\\src\\file.ts', '/outside/note.md']);
   } finally {
     globalThis.fetch = previous;
   }

@@ -52,3 +52,35 @@ Set status=review.
 ### 2026-12-12 23:17 · GPT-6.3 Astra (ses_d9fad4d36ffeSVX5Ee67RLoalY)
 
 Implemented authenticated session-scoped editing of referenced local text files. Owner-only, single-link, UTF-8 <=1 MiB, writable directory for atomic saves. Path and outside warning visible, confirmation per outside save. Route tests cover stale and revoked saves, symlink changes, encoded links and long histories. Pending live acceptance.
+
+### 2026-12-20 22:02 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Oscar reported a black caret and light line-number gutter in dark mode. The chat editor lacks the standard CodeMirror theme extension used by the Files view. Apply it in the shared chat editor for ordinary and elevated files.
+
+### 2026-12-20 22:08 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+ChatFileEditor now uses the Files editor CodeMirror theme. Reproduced black caret and near-white gutter in Chromium dark mode. Verified light caret, matching dark gutter and editor backgrounds, and unchanged unsaved text through dark/light/dark. Editor test (26 assertions), lint, UI types, review, build and UI-only dry run passed. 12 added lines including 7 test lines, no guards. Staged for swap.
+
+### 2026-12-21 12:43 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Oscar requested a high-contrast neon editor cursor and direct UI swap. Selected #FFFF00 in the configured Monozrakai Dark preset only. One token change, no editor overrides.
+
+### 2026-12-21 12:45 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Verified Monozrakai Dark in the running chat editor: focused caret computed rgb(255,255,0), contrast 13.42:1 on the editor background. Light cursor remains #1C150C. All 23 theme tests passed. Previous deployment monitoring must finish before the next build.
+
+### 2026-12-21 12:47 · OpenCode (GPT-6.3 Astra, ses_d67629b64ffe4pmY34NLm21dBn)
+
+Chat file editor theme fix, deploy och-deploy-OCH-079-20261221-133940-eb2d3d7fda5a700c. The UI-only swap wrapper exited 0. At the 12:47:05 UTC deadline, local OpenChamber :3096 returned HTTP 200 and direct shared OpenCode passed. Public OpenChamber returned HTTP 200 separately, for reporting only. PID 499903 stayed unchanged and served hashes matched all 10 paths. The supervisor kept the swap and exited 0. No recovery was needed. Oscar will refresh and verify the visible caret and themed gutter.
+
+### 2026-12-21 12:52 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+UI-only swap och-deploy-OCH-079-20261221-135024-b0344f7ce6327917 succeeded. Verified #FFFF00 in the served Monozrakai Dark bundle, PID unchanged. Shared checkout also included reviewed shortcut changes.
+
+### 2026-12-21 12:59 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Oscar confirmed the yellow cursor refinement is done. The deployment acceptance window was already closed. This records visual acceptance of the cursor and theme change.
+
+### 2026-12-21 12:59 · OpenCode (GPT-6.3 Astra, ses_d6758c754ffe2j4xgtW4SsnFSB)
+
+The UI-only swap wrapper for och-deploy-OCH-079-20261221-135024-b0344f7ce6327917 exited 0. At the 12:57:31 UTC deadline, local OpenChamber :3096 returned HTTP 200 and direct shared OpenCode passed. Public OpenChamber returned HTTP 200 in the separate report-only check. PID 499903 stayed unchanged and served hashes matched all 10 paths. The supervisor kept the swap and exited 0. No restart, recovery or deployment follow-up was needed.

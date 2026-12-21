@@ -55,8 +55,8 @@ export function rehypeMarkdownPolicy({ isVSCode }: { isVSCode: boolean }) {
           if (!allowedAttributes.has(key) && !generated) delete node.properties[key];
         }
         if (node.properties.href !== undefined) {
-          const href = urlAttribute.safeParse(node.properties.href);
-          if (href.success && safeLink(href.data, isVSCode)) node.properties.dataOcLinkSource = href.data;
+          const href = urlAttribute.safeParse(node.properties.href).data?.replace(/^[a-z]:(?:\/|%5c)(?!\/|%5c)/i, '/$&');
+          if (href !== undefined && safeLink(href, isVSCode)) node.properties.dataOcLinkSource = href;
           else delete node.properties.href;
         }
         if (node.tagName === 'a') node.properties.href = '#oc-link';

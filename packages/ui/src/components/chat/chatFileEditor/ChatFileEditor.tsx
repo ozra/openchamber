@@ -3,6 +3,8 @@ import { EditorView } from '@codemirror/view';
 import { Button } from '@/components/ui/button';
 import { CodeMirrorEditor } from '@/components/ui/CodeMirrorEditor';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useThemeSystem } from '@/contexts/useThemeSystem';
+import { createFlexokiCodeMirrorTheme } from '@/lib/codemirror/flexokiTheme';
 import { useI18n } from '@/lib/i18n';
 import { useChatFileDraft } from '@/hooks/useChatFileDraft';
 import { useUIStore } from '@/stores/useUIStore';
@@ -16,6 +18,7 @@ export function ChatFileEditor(props: Props) {
 
 function Editor({ sessionID, path, onClose }: Props) {
   const { t } = useI18n();
+  const { currentTheme } = useThemeSystem();
   const enabled = useUIStore((state) => state.allowChatFileEditing);
   const canElevate = useUIStore((state) => state.allowPrivilegedChatFileEditing);
   const [privileged, setPrivileged] = React.useState(false);
@@ -26,13 +29,14 @@ function Editor({ sessionID, path, onClose }: Props) {
   const dirty = file !== null && draft !== file.text;
   const label = t('chat.fileEditor.contents');
   const extensions = React.useMemo(() => [
+    createFlexokiCodeMirrorTheme(currentTheme),
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({ 'aria-label': label }),
-  ], [label]);
+  ], [currentTheme, label]);
 
   const save = async () => {
     if (!file || !dirty || saving || !allowed || !currentRuntime()) return;
-    if (file.outside && prompt !== 'save') {
+    if ((file.outside || file.privileged) && prompt !== 'save') {
       setPrompt('save');
       return;
     }
@@ -40,7 +44,7 @@ function Editor({ sessionID, path, onClose }: Props) {
     setSaving(true);
     setError(null);
     const result = await fileRequest(sessionID, path, {
-      action: 'save', file, draft, confirmedOutside: prompt === 'save',
+      action: 'save', file, draft, confirmed: prompt === 'save',
     });
     setSaving(false);
     if ('error' in result) {
@@ -51,7 +55,10 @@ function Editor({ sessionID, path, onClose }: Props) {
     setDraft(result.text);
   };
 
-  const failure = allowed && currentRuntime() ? error : 'denied';
+  const failure = !currentRuntime() ? 'runtimeChanged'
+    : !enabled ? 'disabled'
+    : !allowed ? 'privilegedDisabled'
+    : error;
   return (
     <Dialog open onOpenChange={(open) => {
       if (open || saving || prompt) return;
@@ -92,7 +99,8 @@ function Editor({ sessionID, path, onClose }: Props) {
         <Dialog open={prompt !== null} onOpenChange={(open) => { if (!open) setPrompt(null); }}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle className="pe-8">{prompt === 'discard' ? t('chat.fileEditor.confirmDiscard') : t('chat.fileEditor.confirmOutside')}</DialogTitle>
+              <DialogTitle className="pe-8">{prompt === 'discard' ? t('chat.fileEditor.confirmDiscard')
+                : file?.outside ? t('chat.fileEditor.confirmOutside') : t('chat.fileEditor.confirmPrivileged')}</DialogTitle>
               <DialogDescription dir="ltr" className="select-text whitespace-pre-wrap font-mono [overflow-wrap:anywhere]">
                 {file?.path}
               </DialogDescription>

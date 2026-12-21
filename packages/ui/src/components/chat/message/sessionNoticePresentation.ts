@@ -25,7 +25,7 @@ type Line = { title: string; icon: IconName; iconClass?: string };
 export type SessionNoticeLine = Line & (
     { mode: 'plain' }
     | { mode: 'link'; url: string; description: string }
-    | { mode: 'folded'; group: 'basic' | 'wait' | 'page' | 'lead'; text: string }
+    | { mode: 'folded'; group: 'basic' | 'wait' | 'page' | 'lead' | 'instruction'; text: string; note?: string; count?: string }
 );
 
 export function codemodeNoticeSummary(notice: CodemodeNotice, t: ReturnType<typeof useI18n>['t']) {
@@ -62,9 +62,12 @@ function codemodeNoticeText(notice: CodemodeNotice, t: ReturnType<typeof useI18n
 export function sessionNoticeLine(notice: SessionNotice, t: ReturnType<typeof useI18n>['t'], repositoryUrls: RepositoryUrlMatcher | undefined): SessionNoticeLine {
     switch (notice.kind) {
         case 'instruction': {
-            const title = notice.tokens === undefined ? notice.label : `${notice.label} · ${t('chat.instructions.tokens', { count: notice.tokens })}`;
-            const content = notice.path ? `${notice.path}\n\n${notice.text}` : notice.text;
-            return { mode: 'folded', group: 'basic', icon: 'information', title, text: fencedBlock(content, 'text') };
+            const count = notice.tokens === undefined ? undefined : t('chat.instructions.tokens', { count: notice.tokens });
+            if (notice.infoOnly) {
+                return { mode: 'plain', icon: 'information', title: [notice.label, count, notice.text].filter(Boolean).join(' · ') };
+            }
+            return { mode: 'folded', group: 'instruction', icon: 'information', title: notice.label, count, text: fencedBlock(notice.text, 'text'),
+                note: [notice.path, notice.note].filter(Boolean).join('\n') };
         }
         case 'pull-request': {
             const term = repositoryUrls ? changeRequestTermOfUrl(notice.url, repositoryUrls) : 'pullRequest';

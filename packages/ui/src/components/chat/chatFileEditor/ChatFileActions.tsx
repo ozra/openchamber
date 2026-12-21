@@ -4,13 +4,9 @@ import { Button } from '@/components/ui/button';
 import { useOnDemandComponent } from '@/hooks/useOnDemandComponent';
 import { useI18n } from '@/lib/i18n';
 import { useUIStore } from '@/stores/useUIStore';
-import { ChatFileActionContext } from './chatFileActionContext';
+import { ChatFileActionContext, isLocalPath } from './chatFileActionContext';
 
 const loadEditor = () => import('@/components/chat/chatFileEditor/ChatFileEditor').then(module => module.ChatFileEditor);
-
-function isLocalPath(path: string) {
-  return Boolean(path.trim()) && !/^\s*(?:[/\\]{2}|[a-z][a-z\d+.-]+:)/i.test(path);
-}
 
 export function ChatFileActions({ sessionID, children }: React.PropsWithChildren<{ sessionID: string }>) {
   const enabled = useUIStore(state => state.allowChatFileEditing === true);

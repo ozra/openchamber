@@ -40,12 +40,13 @@ describe('resolveMarkdownFile', () => {
 
   test('code blocks probe only path-like tokens that pass the probe rules', async () => {
     const asked: string[] = [];
-    const confirmed = await confirmCodePaths('gpt-5.4\nuser@gmail.com\nblock/entry.ts:7\n', '/repo', 80, async (raw) => {
+    const paths = ['block/entry.ts:7', 'C:\\repo\\src\\file.ts:8', 'docs\\readme.md'];
+    const confirmed = await confirmCodePaths(`gpt-5.4\nuser@gmail.com\n\\\\server\\share\\file.ts\n${paths.join('\n')}`, '/repo', 80, async (raw) => {
       asked.push(raw);
       return `/repo/${raw.replace(/:\d+$/, '')}`;
     });
-    expect(asked).toEqual(['block/entry.ts:7']);
-    expect(confirmed.map((path) => path.raw)).toEqual(['block/entry.ts:7']);
+    expect(asked).toEqual(paths);
+    expect(confirmed.map((path) => path.raw)).toEqual(paths);
   });
 
   test('decodes ordinary href paths for both confirmation and clicks (#5660)', () => {

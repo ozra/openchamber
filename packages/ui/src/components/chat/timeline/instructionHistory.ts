@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { I18nContextValue } from '@/lib/i18n/react-context';
-import { registerInstructionNotice } from '@/lib/opencode/session-notices';
+import { readSessionNotice, registerInstructionNotice } from '@/lib/opencode/session-notices';
+import { normalizeToolName } from '@/lib/opencode/tool-name';
 import type { ChatMessageEntry } from '../lib/turns/types';
 
 type Translate = I18nContextValue['t'];
@@ -8,15 +9,17 @@ export const baselineSchema = z.object({
     boundaries: z.object({ first: z.string().min(1), compactions: z.array(z.string().min(1)), active: z.string().nullable() })
         .refine(({ compactions, active }) => (compactions.at(-1) ?? null) === active && new Set(compactions).size === compactions.length).optional(),
     status: z.enum(['ok', 'partial', 'unsupported', 'unavailable', 'missing']),
+    reason: z.enum(['service', 'database', 'session']).optional().catch(undefined),
     orderKnown: z.boolean(),
     rows: z.array(z.object({
         id: z.string().min(1), label: z.string().min(1), text: z.string(), path: z.string().optional(), protected: z.literal(true).optional(),
     })),
 }).refine(({ rows }) => new Set(rows.map(row => row.id)).size === rows.length);
-export type InstructionBaseline = z.infer<typeof baselineSchema>;
+export type InstructionBaseline = z.infer<typeof baselineSchema> & { access?: 'signIn' | 'forbidden' };
 export const reconstructionSchema = z.union([
     z.object({
-        source: z.enum(['agent', 'gpt', 'gpt-6.2', 'gpt-astra', 'meta', 'trinity', 'kimi', 'anthropic']),
+        source: z.enum(['agent', 'gpt', 'gpt-6.2', 'gpt-astra', 'gpt-astra-6.3', 'meta', 'meta-ember', 'trinity', 'kimi', 'anthropic']),
+        templateVersion: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
         path: z.string().optional(),
         text: z.string().min(1),
     }),
@@ -48,13 +51,15 @@ function sourceClass(source: string) {
 
 const estimate = (text: string) => Math.ceil(text.length / 4);
 
-type RowOptions = { path?: string; classKey?: string; tokens?: number | null };
+type RowOptions = { path?: string; classKey?: string; summaryTokens?: number | null; note?: string };
 
 function row(sessionID: string, id: string, created: number, label: string, text: string, options: RowOptions = {}): ChatMessageEntry {
     const info = { id, sessionID, role: 'synthetic' as const, time: { created }, text, description: label };
+    const infoOnly = options.summaryTokens !== undefined;
     registerInstructionNotice(info, {
         kind: 'instruction', label, text, path: options.path, classKey: options.classKey ?? 'instructions',
-        tokens: options.tokens === null ? undefined : options.tokens ?? estimate(text),
+        infoOnly, note: options.note,
+        tokens: infoOnly ? options.summaryTokens ?? undefined : text ? estimate(text) : undefined,
     });
     return { info, parts: [] };
 }
@@ -67,64 +72,76 @@ export function promptSelection(provider: string | null | undefined, model: stri
 export function reconstructionRow(sessionID: string, t: Translate, selection: PromptSelection | undefined, result: Reconstruction) {
     const id = `reconstruction:${sessionID}`;
     if (!selection) {
-        return row(sessionID, id, 0, t('chat.instructions.reconstruction'), t('chat.instructions.selectionMissing'), { tokens: null, classKey: 'instructions.system' });
+        return row(sessionID, id, 0, t('chat.instructions.reconstruction'), t('chat.instructions.selectionMissing'), { summaryTokens: null, classKey: 'instructions.system' });
     }
     const label = `${t('chat.instructions.reconstruction')} · ${selection.provider}/${selection.model} · ${selection.agent}`;
     const note = t('chat.instructions.currentSelection');
     if (!('text' in result) || sensitive.test(result.text)) {
         const reason = 'text' in result ? 'protected' : result.source;
         const detail = t(`chat.instructions.reconstruction.${reason}`);
-        return row(sessionID, id, 0, `${label} · ${detail}`, `${detail}\n\n${note}`, { tokens: null, classKey: 'instructions.system' });
+        return row(sessionID, id, 0, label, detail, { summaryTokens: null, classKey: 'instructions.system' });
     }
     const override = result.source === 'agent';
-    const source = override ? t('chat.instructions.agentOverride') : `OpenCode 2.4.2 · ${result.source}`;
+    const template = result.templateVersion ? `${result.source}@${result.templateVersion}` : result.source;
+    const source = override ? t('chat.instructions.agentOverride') : `OpenCode · ${template}`;
     const guidance = override ? '' : ` ${t('chat.instructions.toolEstimate')}`;
-    const text = `${note}${guidance}\n\n${result.text}`;
-    return row(sessionID, id, 0, `${label} · ${source}`, text, {
-        path: override ? result.path : undefined, tokens: estimate(result.text),
+    return row(sessionID, id, 0, `${label} · ${source}`, result.text, {
+        path: override ? result.path : undefined, note: `${note}${guidance}`,
         classKey: override ? 'instructions.system.agent' : 'instructions.system.provider',
     });
 }
 
-export function baselineRows(data: InstructionBaseline, sessionID: string, t: Translate) {
+function baselineRows(data: InstructionBaseline, sessionID: string, t: Translate, current: ChatMessageEntry, promptTokens?: number) {
     const active = data.boundaries?.active;
     const prefix = active ? `baseline:${sessionID}:${active}` : `baseline:${sessionID}`;
     const heading = t(active ? 'chat.instructions.compacted' : 'chat.instructions.initial');
     const available = data.rows.filter(item => !item.protected && item.text.length);
-    const total = available.length ? available.reduce((sum, item) => sum + estimate(item.text), 0) : undefined;
-    const partial = data.status !== 'ok' || available.length !== data.rows.length;
-    const label = total === undefined
+    const total = available.reduce((sum, item) => sum + estimate(item.text), promptTokens ?? 0);
+    const partial = promptTokens === undefined || data.status !== 'ok' || available.length !== data.rows.length || !available.length;
+    const label = !total
         ? `${heading} · ${t('chat.instructions.noSnapshot')}`
         : partial ? `${heading} · ${t('chat.instructions.partialTotal')}` : heading;
-    const note = [t('chat.instructions.totalDetail')];
+    const note: string[] = [];
+    if (promptTokens !== undefined) note.push(t('chat.instructions.totalDetail'));
     if (data.status !== 'ok') note.unshift(t(`chat.instructions.${data.status}`));
     if (!data.orderKnown && data.rows.length) note.push(t('chat.instructions.order'));
     return [
-        row(sessionID, prefix, 0, label, note.join(' '), { tokens: total ?? null }),
+        row(sessionID, prefix, 0, label, note.join(' '), { summaryTokens: total || null }),
+        current,
         ...data.rows.map(item => {
             const key = sourceClass(item.id.replace(/\/\d+$/, ''));
             return item.protected
-                ? row(sessionID, `${prefix}:${item.id}`, 0, t('chat.instructions.protected'), t('chat.instructions.hidden'), { tokens: null, classKey: key })
+                ? row(sessionID, `${prefix}:${item.id}`, 0, t('chat.instructions.protected'), t('chat.instructions.hidden'), { summaryTokens: null, classKey: key })
                 : row(sessionID, `${prefix}:${item.id}`, 0, item.label, item.text, { path: item.path, classKey: key });
         }),
     ];
 }
 
+function unplacedBaseline(data: InstructionBaseline, sessionID: string, t: Translate, promptTokens?: number) {
+    const reason = data.status === 'unavailable' ? data.access ?? data.reason : undefined;
+    const label = reason ? t(`chat.instructions.failure.${reason}`)
+        : data.status === 'unsupported' || data.status === 'missing' ? t(`chat.instructions.${data.status}`)
+        : t('chat.instructions.unavailable');
+    const title = promptTokens === undefined ? label : `${label} · ${t('chat.instructions.partialTotal')}`;
+    return row(sessionID, `unplaced:${sessionID}`, 0, title, t('chat.instructions.unverifiedBoundary'), { summaryTokens: promptTokens ?? null });
+}
+
 export function instructionBlocks(data: InstructionBaseline, sessionID: string, t: Translate, current: ChatMessageEntry) {
     const blocks = new Map<string | null, ChatMessageEntry[]>();
     const boundaries = data.boundaries;
-    if (boundaries) blocks.set(boundaries.active, [current, ...baselineRows(data, sessionID, t)]);
+    const prompt = readSessionNotice(current.info);
+    const promptTokens = prompt?.kind === 'instruction' ? prompt.tokens : undefined;
+    if (boundaries) blocks.set(boundaries.active, baselineRows(data, sessionID, t, current, promptTokens));
     const blockFor = (id: string | null) => {
         const existing = blocks.get(id);
         if (existing) return existing;
         const label = t(id ? 'chat.instructions.compacted' : 'chat.instructions.initial');
         const missing = [row(sessionID, `missing:${sessionID}:${id ?? 'start'}`, 0,
-            `${label} · ${t('chat.instructions.noSnapshot')}`, t('chat.instructions.noSnapshotDetail'), { tokens: null })];
+            `${label} · ${t('chat.instructions.noSnapshot')}`, t('chat.instructions.noSnapshotDetail'), { summaryTokens: null })];
         blocks.set(id, missing);
         return missing;
     };
-    const unplaced = boundaries ? [] : [current, row(sessionID, `unplaced:${sessionID}`, 0,
-        t('chat.instructions.unavailable'), t('chat.instructions.unverifiedBoundary'), { tokens: null })];
+    const unplaced = boundaries ? [] : [unplacedBaseline(data, sessionID, t, promptTokens), current];
     return (display: ChatMessageEntry[]) => {
         const result = [...unplaced];
         if (boundaries && display.some(message => message.info.id === boundaries.first)) {
@@ -154,10 +171,27 @@ function splitFiles(text: string, paths: string[]) {
     return [...bodies, text.slice(start)];
 }
 
-function recordedRows({ info }: ChatMessageEntry, t: Translate): ChatMessageEntry[] | undefined {
+function recordedRows(message: ChatMessageEntry, t: Translate): ChatMessageEntry[] | undefined {
+    const { info } = message;
     const { sessionID, id, time } = info;
+    const hidden = (rowId: string) => row(sessionID, rowId, time.created, t('chat.instructions.protected'), t('chat.instructions.hidden'), { summaryTokens: null });
+    if (info.role === 'assistant') {
+        let rows: ChatMessageEntry[] | undefined;
+        for (const part of message.parts) {
+            if (part.type !== 'tool' || part.state.status !== 'completed') continue;
+            const { input, output, metadata } = part.state;
+            const path = input.path ?? input.filePath ?? input.file_path;
+            if (typeof path !== 'string' || !/(?:^|[\\/])AGENTS\.md$/i.test(path) || normalizeToolName(part.tool) !== 'read') continue;
+            const rowId = `${id}:read:${part.id}`;
+            rows ??= [message];
+            rows.push(metadata?.protected === true || sensitive.test(path) || sensitive.test(output)
+                ? hidden(rowId)
+                : row(sessionID, rowId, part.state.time.end, `${t('chat.instructions.read')} · ${path}`, output,
+                    { path, classKey: 'instructions.rules.directory' }));
+        }
+        return rows;
+    }
     if (info.role !== 'system' && info.role !== 'skill' && !(info.role === 'synthetic' && info.metadata?.instruction)) return;
-    const hidden = (rowId: string) => row(sessionID, rowId, time.created, t('chat.instructions.protected'), t('chat.instructions.hidden'), { tokens: null });
     if (info.metadata?.protected === true) return [hidden(id)];
     if (info.role === 'skill') {
         if (sensitive.test(info.text) || sensitive.test(info.name)) return [hidden(id)];
@@ -185,7 +219,7 @@ function recordedRows({ info }: ChatMessageEntry, t: Translate): ChatMessageEntr
     return paths.map((path, i) => {
         const rowId = i ? `${id}:file:${i}` : id;
         if (sensitive.test(path) || sensitive.test(bodies[i])) return hidden(rowId);
-        return row(sessionID, rowId, time.created, path, bodies[i], { path, classKey: 'instructions.rules.directory' });
+        return row(sessionID, rowId, time.created, `${t('chat.instructions.added')} · ${path}`, bodies[i], { path, classKey: 'instructions.rules.directory' });
     });
 }
 

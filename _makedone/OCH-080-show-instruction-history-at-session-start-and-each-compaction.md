@@ -52,3 +52,31 @@ Implemented verified boundary placement, unknown snapshot markers, token totals 
 ### 2026-12-14 13:04 · OpenCode (GPT-6.3 Astra, ses_d8b5f6d58ffeaUJpri8uJHS46d)
 
 och-deploy-OCH-080-20261214-135648-f5cb32bf0ced6323: swap wrapper exit 0. At 2026-12-14 13:03:55 UTC the supervisor kept the swap by operator acceptance; both local deadline checks passed. Supervisor exit 0; no recovery or rollback needed. Local OpenChamber :3096 returned HTTP 200 (4 ms); direct OpenCode :4096 HTTP 200 (1 ms); public OpenChamber HTTP 200 (118 ms, report only). Direct OpenCode initially had no authenticated listener but passed from 12:57:12 UTC onward. Local and public OpenChamber timed out once at 12:57:28, then passed from 12:57:40 onward. No operational follow-up indicated. Visual UI review remains separate from health checks.
+
+### 2026-12-20 13:29 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Set status=in-progress.
+
+### 2026-12-20 13:30 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Oscar revised the total: include the current reconstruction once, before all sources, as a static control-plane header. Separate viewer metadata from prompt text in both existing renderers. Keep boundary placement and the shared projection.
+
+### 2026-12-20 13:39 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Static total above the reconstructed prompt includes it once. Partial and unavailable cases stay explicit. Removed inline excerpts and moved paths and notes out of the copyable body. Both focused test files passed (13 tests), review clean. Reproduced in isolated Chromium and checked native rows, expanded content, narrow RTL and missing data. 102 added lines including 26 test lines and no new defensive guards. Not deployed. Awaiting user validation.
+
+### 2026-12-20 13:39 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Set status=review.
+
+### 2026-12-20 15:39 · OpenCode (GPT-6.3 Astra, ses_d6beb454bffePGU6rPFNCln5xv)
+
+The UI-only swap wrapper exited 0. At the 15:39:02 UTC deadline on Dec 20, the supervisor kept the swap and exited 0. PID 385675 was unchanged and served hashes matched all 10 paths. Local OpenChamber :3096 returned HTTP 200 in 7 ms. The direct shared OpenCode check passed in 81 ms. Public OpenChamber returned HTTP 200 in 110 ms, report only. All grace checks passed. No recovery was needed. Oscar will refresh Jeeves and check that the combined token estimate appears above the reconstructed prompt and copied text excludes notes and paths.
+
+### 2026-12-20 15:49 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Oscar accepted the deployed viewer refinement after the supervisor had already retained the swap. The separate Jeeves editing problem remains open under OCH-091.
+
+### 2026-12-20 16:17 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
+
+Replaced a test-only matcher unsupported by the workspace type declaration with an exact partial-total label check. All 10 focused tests and UI type-check pass.

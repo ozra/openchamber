@@ -24,6 +24,7 @@ import { useConfigStore } from '@/stores/useConfigStore';
 import { useContextStore } from '@/stores/contextStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { useChatSurfaceMode } from '../../../useChatSurfaceMode';
+import { ChatFileActionContext } from '../../../chatFileEditor/chatFileActionContext';
 import { useOpenChatLink } from '../../../useOpenChatLink';
 import { useOpenAttachment } from '../../../message/useOpenAttachment';
 import { useOpenTurnDiff } from '../../../message/useOpenTurnDiff';
@@ -40,13 +41,14 @@ export function useNativeAssistantEnvironment(sessionId: string) {
     const expandReasoningWhileStreaming = useUIStore((state) => state.expandReasoningWhileStreaming);
     const repositoryUrls = useRepositoryUrlMatcher();
     const openNoticeLink = useOpenChatLink(useEffectiveDirectory() ?? '');
+    const editFile = useContext(ChatFileActionContext);
     const openAttachment = useOpenAttachment(undefined);
     const sourceControlDescriptorOf = useSourceControlDescriptorOf();
     const controls = useAssistantActionsEnvironment(sessionId, theme);
     return useMemo(() => ({ providers, currentAgent, savedAgent, surface, theme, guestLinks, openTurnDiff, expandReasoningWhileStreaming,
-        repositoryUrls, openNoticeLink, openAttachment, sourceControlDescriptorOf, controls }),
+        repositoryUrls, openNoticeLink, editFile, openAttachment, sourceControlDescriptorOf, controls }),
         [providers, currentAgent, savedAgent, surface, theme, guestLinks, openTurnDiff, expandReasoningWhileStreaming,
-            repositoryUrls, openNoticeLink, openAttachment, sourceControlDescriptorOf, controls]);
+            repositoryUrls, openNoticeLink, editFile, openAttachment, sourceControlDescriptorOf, controls]);
 }
 
 function useAssistantActionsEnvironment(sessionId: string, theme: Theme | undefined) {

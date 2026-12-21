@@ -83,6 +83,8 @@ export type CodemodeNotice = z.infer<typeof codemodeNoticeSchema>
 const instructionNoticeSchema = z.object({
   kind: z.literal("instruction"),
   classKey: z.string().regex(/^instructions(?:\.[a-z-]+)*$/).optional(),
+  infoOnly: z.boolean().optional(),
+  note: z.string().optional(),
   label: z.string(),
   text: z.string(),
   path: z.string().optional(),

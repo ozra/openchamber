@@ -76,3 +76,11 @@ och-deploy-OCH-074-20261212-164346-99f8cd03aa7bb6b4: swap wrapper exit 0. Superv
 Deadline: local OpenChamber :3096 HTTP 200 (8 ms); direct OpenCode :4096 HTTP 200 (1 ms); public OpenChamber HTTP 200 (81 ms, report only). During grace, local and public OpenChamber both timed out at 15:48:56, 15:49:26 and 15:50:41 UTC. Direct OpenCode had no authenticated listener on the first probe but returned 200 from 15:44:08 onward, including during all three timeouts.
 
 Follow-up: investigate intermittent web timeouts. Health probes did not verify Settings → Chat → Messages → Activity → Show instruction history, expandable baseline/update rows, estimated token counts, desktop timeline navigation or mobile reload consistency. UI review remains pending.
+
+### 2026-12-20 00:28 · OpenCode (GPT-6.3 Astra, ses_d6f5866b9ffe5xXfsErzlnSs2D)
+
+Approved refinement: classify completed AGENTS.md reads as directory instructions in the existing display projection, retaining tool output and distinguishing session reads from startup and automatic loads. Ordinary documentation reads stay tools. No model or storage changes.
+
+### 2026-12-20 00:30 · OpenCode (GPT-6.3 Astra, ses_d6f5866b9ffe5xXfsErzlnSs2D)
+
+Implemented session read notices alongside the original calls. Automatic nested loads use Instructions added. Checked 47 focused tests plus a rendered MessageList fixture with mobile rail navigation and recorded output. Review caught a namespaced read variant, now covered. About 50 lines added across source, docs and tests, 27 test lines and 3 guards. Pending user acceptance.

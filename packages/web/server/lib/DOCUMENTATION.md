@@ -77,6 +77,13 @@ belong to `../DOCUMENTATION.md`.
 
 ## Decisions
 
+### Why the session host rechecks an advanced session
+
+Local discovery cannot establish which database the shared service opened.
+The host verifies the candidate against the live session. A turn can advance
+between the API and SQLite reads, so a newer database timestamp permits one
+fresh comparison while the same service remains active.
+
 ### Why the saved proxy is selected per request
 
 Bun's per-request proxy keeps the override out of unrelated fetches and child

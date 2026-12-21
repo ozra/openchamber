@@ -4,13 +4,16 @@
 
 The optional instruction viewer adds display-only notices before turn projection. It never writes to the transcript, model context or chat export. Web, Electron, hosted mobile and Capacitor use the same authenticated server baseline. VS Code has no local database bridge. Session, endpoint and compaction changes invalidate the baseline. The server owns schema compatibility and source decoding.
 
-The initial block appears when the first transcript anchor is loaded. Completed compactions own their blocks as waiting notices indexed to the turn header, so even individual source rows are reachable from the rail. Never substitute the newest instructions for a missing snapshot. The current model reconstruction appears separately at the retained boundary. The header estimate sums the visible recorded source estimates, excluding commentary, updates and reconstruction. Protected rows contribute no estimate; a partial sum is marked and an unknown count is not zero.
+The initial block appears when the first transcript anchor is loaded. Completed compactions own their blocks as waiting notices indexed to the turn header, so even individual source rows are reachable from the rail. Never substitute the newest instructions for a missing snapshot. The static header sums the available source estimates and the current reconstruction once, excluding commentary and later updates. Only the retained block includes that reconstruction. With no verified boundary, only the reconstruction can contribute to a partial sum. Protected rows contribute no estimate. An unknown count is not zero.
 
 This module owns the transcript's projection glue, live-tail subscriptions and the navigation handle exposed by `MessageList`; the list and the row drawing belong to `../engine`. Turn projection and row construction belong to `../lib/turns`. Scroll intent, end-following and viewport persistence belong to `../lib/scroll` and the owning chat hooks. The [scroll documentation](../lib/scroll/DOCUMENTATION.md) describes their shared scroll contract.
 
 ## Invariants
 
+- Without verified boundaries the viewer shows a notice and withholds the snapshot. Only known baseline reasons and HTTP access statuses select a localized explanation. Server diagnostics stay out of the transcript.
+- A provider label shows `template@revision` from the server. The revision identifies the bundled prompt used for the reconstruction. A newer service can use the same template. Omit the revision if the server doesn't supply one.
 - Only the opt-in display projection registers instruction notices; wire metadata alone cannot display one. Apply sensitive-text checks to recorded changes too. Split files only at unambiguous recorded paths because a file can contain another instruction header.
+- A completed `AGENTS.md` read keeps its tool call and adds a directory instruction labeled as a session read. Show the recorded output, which can be partial, without fetching today's file or counting it in the baseline. Other documents need an explicit instruction record.
 
 - History and the live tail share one list on every surface. A separate small-list path remounts history when a prepend crosses its threshold.
 - Rows keep their view when entering or leaving the live tail. A rebuild resets expansion state and leaves following rows misplaced by a transient height.

@@ -1,11 +1,13 @@
 import { animate, type AnimationPlaybackControls } from 'motion';
 import type { IconName } from '@/components/icon/icons';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { isInvisibleText } from '@/lib/invisibleText';
 import type { ToolPart } from '@/lib/opencode/model';
 import type { SessionNotice } from '@/lib/opencode/session-notices';
 import { afterDelay } from '@/lib/timing/afterDelay';
 import { cn } from '@/lib/utils';
 import { dispatchRowExpand } from '../../../lib/scroll/timelineScrollIntent';
+import { isLocalPath } from '../../../chatFileEditor/chatFileActionContext';
 import { el, iconElement, islandHost, syncAttribute, syncChildren, syncClass, syncText } from '../dom';
 import type { I18nValue, NativeContext } from '../types';
 import { mountSessionNoticeDetails } from './sessionNoticeDetails';
@@ -38,7 +40,7 @@ function noticeHref(url: string): string {
     return url;
 }
 
-function createNoticeLine(mode: 'plain' | 'link', openLink?: (url: string) => void) {
+function createNoticeLine(mode: 'plain' | 'link', openLink: (url: string) => void, instructionId?: string) {
     const baseClass = 'flex w-full min-w-0 items-center gap-1.5';
     const element = mode === 'link'
         ? el('a', `group/notice ${baseClass} rounded-xl py-1.5 sm:py-1 ps-px pe-2 text-start focus-visible:outline-none`, { target: '_blank', rel: 'noopener noreferrer' })
@@ -47,12 +49,16 @@ function createNoticeLine(mode: 'plain' | 'link', openLink?: (url: string) => vo
     icon.style.color = 'var(--tools-icon)';
     const title = description(`${rowText} ${mode === 'link' ? 'flex-shrink-0 font-normal group-hover/notice:underline group-focus-visible/notice:underline' : descriptionText}`,
         mode === 'plain' ? { dir: 'auto' } : undefined);
+    if (instructionId) {
+        element.dataset.reasoningBlockId = instructionId;
+        title.className = `${rowText} min-w-0 font-sans tabular-nums [overflow-wrap:anywhere]`;
+    }
     const changes = description(`${rowText} ${descriptionText}`);
     let url = '';
     const click = (event: MouseEvent) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
         event.preventDefault();
-        openLink?.(url);
+        openLink(url);
     };
     element.append(icon, title);
     if (element instanceof HTMLAnchorElement) {
@@ -80,7 +86,8 @@ function createNoticeLine(mode: 'plain' | 'link', openLink?: (url: string) => vo
     };
 }
 
-function createDisclosure(blockId: string, truncateTitle: boolean) {
+function createDisclosure(blockId: string, group: Extract<SessionNoticeLine, { mode: 'folded' }>['group']) {
+    const truncateTitle = group === 'page' || group === 'instruction';
     const element = el('div', undefined, { 'data-reasoning-block-id': blockId, 'data-message-text-export-root': 'true' });
     const id = `oc-notice-detail-${++nextDetailId}`;
     const button = el('div', 'group/tool flex gap-1.5 pe-2 ps-px py-1.5 sm:py-1 rounded-xl cursor-pointer items-center', { role: 'button', tabindex: '0', 'aria-controls': id });
@@ -92,21 +99,58 @@ function createDisclosure(blockId: string, truncateTitle: boolean) {
     icons.append(icon, arrow);
     const title = description(REASONING_TITLE_CLASS);
     heading.append(icons, title);
+    const count = group === 'instruction' ? description(`${rowText} shrink-0 tabular-nums`, { dir: 'auto' }) : undefined;
+    if (count) heading.append(count);
     const summaryBox = el('div', `flex items-center gap-1 flex-1 min-w-0 ${rowText}`);
     summaryBox.style.color = 'var(--tools-description)';
     const excerpt = description(`${descriptionText} ${rowText}`);
     const empty = el('span', 'min-w-0 flex-1');
-    button.append(heading, summaryBox);
+    button.append(heading);
+    if (!count) button.append(summaryBox);
     element.append(button);
 
     let expanded = false;
     let text: string | undefined;
+    let note: string | undefined;
     let summary = '';
     let context: NativeContext;
     let body: ReturnType<typeof buildBody> | undefined;
+    let edit: HTMLButtonElement | undefined;
+
+    function updateEdit(path: string | undefined) {
+        const open = context.assistant?.editFile;
+        if (!open || !path || !isLocalPath(path)) {
+            if (edit) {
+                edit.onclick = null;
+                edit.remove();
+                edit = undefined;
+                element.classList.remove('relative');
+                button.classList.replace('pe-10', 'pe-2');
+            }
+            return;
+        }
+        if (!edit) {
+            element.classList.add('relative');
+            button.classList.replace('pe-2', 'pe-10');
+            edit = el('button', cn(buttonVariants({ variant: 'ghost', size: 'xs',
+                className: 'absolute inset-e-0 top-1 text-muted-foreground' })), {
+                type: 'button', 'data-slot': 'button', 'data-size': 'xs', 'data-message-image-export-exclude': 'true', 'data-export-ignore': 'true',
+            });
+            edit.append(iconElement('edit', 'size-3.5'));
+            button.after(edit);
+        }
+        const label = context.i18n.t('chat.fileAction.edit', { path });
+        syncAttribute(edit, 'aria-label', label);
+        syncAttribute(edit, 'data-row-tooltip', label);
+        edit.onclick = event => {
+            event.preventDefault();
+            event.stopPropagation();
+            open(path);
+        };
+    }
 
     function paintDisclosure() {
-        if (truncateTitle) syncClass(title, cn(REASONING_TITLE_CLASS, !expanded && descriptionText));
+        if (truncateTitle) syncClass(title, cn(REASONING_TITLE_CLASS, !expanded && descriptionText, count && 'min-w-0 [overflow-wrap:anywhere]'));
         syncAttribute(button, 'aria-expanded', String(expanded));
         syncAttribute(button, 'aria-label', context.i18n.t(expanded ? 'chat.sessionNotice.hideDetails' : 'chat.sessionNotice.showDetails'));
         syncClass(icon, cn('absolute inset-0 transition-opacity', expanded ? 'opacity-0' : 'group-hover/tool:opacity-0'));
@@ -152,7 +196,7 @@ function createDisclosure(blockId: string, truncateTitle: boolean) {
             }).catch(() => undefined);
         }
 
-        const details = mountSessionNoticeDetails(host, context.islands, value, blockId, () => {
+        const details = mountSessionNoticeDetails(host, context.islands, value, note, blockId, () => {
             mounted = true;
             if (expanded) move();
         });
@@ -212,26 +256,29 @@ function createDisclosure(blockId: string, truncateTitle: boolean) {
     button.addEventListener('keydown', keyDown);
     return {
         element,
-        update(line: Extract<SessionNoticeLine, { mode: 'folded' }>, nextContext: NativeContext) {
+        update(line: Extract<SessionNoticeLine, { mode: 'folded' }>, nextContext: NativeContext, path?: string) {
             context = nextContext;
+            updateEdit(path);
             if (isInvisibleText(line.text)) {
                 clearBody();
                 text = undefined;
                 element.remove();
                 return;
             }
-            if (text !== line.text) {
+            if (text !== line.text || note !== line.note) {
                 text = line.text;
-                summary = getReasoningSummary(text);
+                note = line.note;
+                summary = line.group === 'instruction' ? '' : getReasoningSummary(text);
                 syncText(excerpt, summary);
                 syncAttribute(excerpt, 'title', summary);
-                body?.update(text);
+                body?.update(text, note);
                 if (expanded && !body) {
                     body = buildBody(text);
                     body.paint();
                 }
             }
             syncText(title, line.title);
+            if (count) syncText(count, line.count ?? '');
             if (truncateTitle) syncAttribute(title, 'title', line.title);
             syncIcon(icon, line.icon, cn(iconSize, line.iconClass));
             paintDisclosure();
@@ -240,6 +287,7 @@ function createDisclosure(blockId: string, truncateTitle: boolean) {
         dispose() {
             button.removeEventListener('click', toggle);
             button.removeEventListener('keydown', keyDown);
+            if (edit) edit.onclick = null;
             clearBody();
             element.remove();
         },
@@ -250,7 +298,7 @@ export function createSessionNotice(blockId: string) {
     const node = document.createComment('');
     let row: ReturnType<typeof createNoticeLine> | undefined;
     let folded: ReturnType<typeof createDisclosure> | undefined;
-    let kind: 'plain' | 'link' | Extract<SessionNoticeLine, { mode: 'folded' }>['group'] | undefined;
+    let kind: 'plain' | 'link' | 'instructionInfo' | Extract<SessionNoticeLine, { mode: 'folded' }>['group'] | undefined;
     let part: ToolPart | undefined;
     let t: I18nValue['t'] | undefined;
     let context: NativeContext | undefined;
@@ -259,13 +307,14 @@ export function createSessionNotice(blockId: string) {
         node,
         get element() { return row?.element ?? (folded?.visible ? folded.element : undefined); },
         update(nextPart: ToolPart, notice: SessionNotice, nextContext: NativeContext) {
-            const same = part === nextPart && t === nextContext.i18n.t && context?.assistant?.repositoryUrls === nextContext.assistant?.repositoryUrls;
+            const same = part === nextPart && t === nextContext.i18n.t && context?.assistant?.repositoryUrls === nextContext.assistant?.repositoryUrls
+                && context?.assistant?.editFile === nextContext.assistant?.editFile;
             context = nextContext;
             if (same) return;
             part = nextPart;
             t = context.i18n.t;
             const line = sessionNoticeLine(notice, t, context.assistant?.repositoryUrls);
-            const nextKind = line.mode === 'folded' ? line.group : line.mode;
+            const nextKind = line.mode === 'folded' ? line.group : notice.kind === 'instruction' ? 'instructionInfo' : line.mode;
             if (kind !== nextKind) {
                 row?.dispose();
                 folded?.dispose();
@@ -273,10 +322,10 @@ export function createSessionNotice(blockId: string) {
                 kind = nextKind;
             }
             if (line.mode === 'folded') {
-                folded ??= createDisclosure(blockId, line.group === 'page');
-                folded.update(line, context);
+                folded ??= createDisclosure(blockId, line.group);
+                folded.update(line, context, notice.kind === 'instruction' ? notice.path : undefined);
             } else {
-                row ??= createNoticeLine(line.mode, (url) => context?.assistant?.openNoticeLink(url));
+                row ??= createNoticeLine(line.mode, (url) => context?.assistant?.openNoticeLink(url), notice.kind === 'instruction' ? blockId : undefined);
                 row.update(line);
             }
         },

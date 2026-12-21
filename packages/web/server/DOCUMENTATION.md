@@ -2,7 +2,7 @@
 
 ## Ownership
 
-`lib/session-host-routes.ts` wires session project moves, chat file editing and the instruction viewer to the same host client factory. The viewer and editor share the managed-process check but enforce independent preferences and authorization.
+`lib/session-host-routes.ts` wires session project moves, chat file editing and the instruction viewer to the same host client factory. The viewer and editor share local service and session checks but enforce independent preferences and authorization.
 `index.js` enables source maps before dynamically loading `runtime.ts` (through its `.js` specifier). Node collects maps only for modules loaded after `setSourceMapsSupport` is called, which is why the runtime is a dynamic import; Bun handles maps itself and does not expose that API, hence the optional call. In a source checkout, the Node entry also registers source resolution before that import. Inside the desktop app's `app.asar` it leaves source maps off: Node never finds a map there (`findSourceMap` answers nothing for the server's modules and stack traces show the emitted `.js` frames), while turning support on still makes it keep an entry with every line's length for each of the 836 modules, about 2 MB of the Electron main process's heap. A development Electron runs the server from the checkout, outside an asar, and keeps its maps.
 `runtime.ts` composes the HTTP server and feature runtimes for web, desktop and
 mobile clients. Each feature owns its contract in `lib/<feature>/DOCUMENTATION.md`.

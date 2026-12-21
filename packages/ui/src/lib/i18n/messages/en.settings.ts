@@ -2777,7 +2777,7 @@ export const settingsDict = {
   'settings.openchamber.visual.field.allowChatFileEditing': 'Allow file editing from chat',
   'settings.openchamber.visual.field.allowChatFileEditingDescription': 'Saving changes the original file. Files linked in chat may contain sensitive information or be outside the working directory.',
   'settings.openchamber.visual.field.allowPrivilegedChatFileEditing': 'Allow privileged file editing from chat',
-  'settings.openchamber.visual.field.allowPrivilegedChatFileEditingDescription': 'Privileged edits can change sensitive system files. They require file editing and an approved host integration. This setting alone grants no access.',
+  'settings.openchamber.visual.field.allowPrivilegedChatFileEditingDescription': 'A signed-in browser can use passwordless sudo to edit system files referenced in chat. Requires the Linux file helper. Each privileged save asks for confirmation.',
   'settings.openchamber.visual.field.showInstructionHistory': 'Show instruction history',
   'settings.openchamber.visual.field.showInstructionHistoryDescription': 'The trusted local server reads recorded instructions for display in chat and the timeline. They may contain sensitive information.',
   'settings.openchamber.visual.field.showDotfilesAria': 'Show dotfiles',

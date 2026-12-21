@@ -88,6 +88,51 @@ it('uses only the selected epoch and renders sources in SessionContext order', a
   expect(new Set(result.rows.map((row) => row.id)).size).toBe(result.rows.length);
 });
 
+it('renders stored Code Mode blocks and 2.6.3 sources in session order without exposing secret names', async () => {
+  state({
+    'core/secrets': blob([{ name: 'EXAMPLE', scope: 'project' }]),
+    'core/cwd-instructions': blob([{ content: 'Local', path: '/dir/AGENTS.md' }, { content: 'More', path: '/dir/NOTES.md' }]),
+    'core/temp-dir': blob('C:\\Temp\\opencode'),
+    'core/environment': blob('<env/>'),
+    'core/machines/v2': blob([{ availability: 'needs-you', name: 'desktop' }, { availability: 'usable', name: 'build' }]),
+    'core/codemode-agents': blob('Delegate here'),
+    'core/codemode': blob({
+      blocks: [
+        { _tag: 'tool', path: ['run'], text: '- run()' },
+        { _tag: 'other', text: 'Other tools' },
+        { _tag: 'unlisted', path: ['inspect'], text: '- inspect' },
+        { _tag: 'more', text: 'More tools' },
+        { _tag: 'namespace', path: ['sample'], text: '- sample' },
+        { _tag: 'tool', path: ['sample', 'read'], text: '  - sample.read()' },
+      ],
+      header: 'Stored header',
+    }),
+  });
+  const result = await read();
+  expect(result).toMatchObject({ status: 'ok', orderKnown: true });
+  expect(result.rows.map(row => row.text)).toEqual([
+    'Stored header\n\n## Tools\n\n- run()\nOther tools\n- inspect\nMore tools\n\n## Namespaces\n\nA namespace is not a tool. Call `search({ namespace })` to find its tools.\n- sample\n  - sample.read()',
+    'Delegate here',
+    expect.stringMatching(/^Other machines are available: build\.\n.*Only these listed machines.*\nThese machines can't be used until someone acts on that machine or this server: desktop\.$/),
+    expect.stringContaining('<env/>'),
+    'Prefer C:\\Temp\\opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.',
+    'Instructions from: /dir/AGENTS.md\nLocal',
+    'Instructions from: /dir/NOTES.md\nMore',
+    '',
+  ]);
+  expect(result.rows.at(-1)).toEqual({ id: 'core/secrets', label: 'core/secrets', text: '', protected: true });
+});
+
+it('keeps verified files when a new catalog block cannot be rendered', async () => {
+  state({
+    'core/codemode': blob({ blocks: [{ _tag: 'future', text: 'Unverified' }], header: 'Unknown' }),
+    'core/cwd-instructions': blob({ content: 'Local', path: '/dir/AGENTS.md' }),
+  });
+  expect(await read()).toMatchObject({
+    status: 'partial', orderKnown: true, rows: [{ id: 'core/cwd-instructions/0', path: '/dir/AGENTS.md' }],
+  });
+});
+
 it('retains verified siblings and excludes unknown, protected, corrupt and missing sources', async () => {
   const corrupt = blob('Original');
   db.prepare('UPDATE instruction_blob SET value = ? WHERE hash = ?').run('"Changed"', corrupt);

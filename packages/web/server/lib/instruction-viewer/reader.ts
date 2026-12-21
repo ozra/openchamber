@@ -35,6 +35,9 @@ const empty = (status: Exclude<Baseline['status'], 'ok'>): Baseline => ({ status
 const json = z.json();
 type SourceValue = z.infer<typeof json>;
 const agent = z.strictObject({ id: z.string().trim().min(1), active: z.string(), inactive: z.string(), changed: z.string() });
+const secretNames = z.array(z.strictObject({
+  name: z.string().max(128).regex(/^[A-Z_][A-Z0-9_]*$/), scope: z.enum(['global', 'project']),
+}));
 const record = (value: SourceValue): value is Record<string, SourceValue> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value: SourceValue | SQLOutputValue | undefined): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -45,9 +48,9 @@ export function sensitiveInstruction(body: string) {
 }
 
 const sourcesInRenderOrder = [
-  'core/codemode', 'core/mcp-guidance', 'core/reference-guidance',
-  'core/skill-guidance', 'core/machines', 'core/instructions', 'core/date',
-  'core/environment', 'core/cwd-instructions',
+  'core/codemode', 'core/codemode-agents', 'core/mcp-guidance', 'core/reference-guidance',
+  'core/skill-guidance', 'core/machines', 'core/machines/v2', 'core/instructions', 'core/date',
+  'core/environment', 'core/temp-dir', 'core/cwd-instructions', 'core/secrets',
   'api/openchamber.checkout', 'api/openchamber.guidance', 'api/openchamber.response-style',
   'core/agent',
 ];
@@ -61,7 +64,7 @@ function canonical(value: SourceValue): string {
 
 function render(key: string, value: SourceValue, rows: InstructionRow[]): boolean {
   if (key === 'core/instructions' || key === 'core/cwd-instructions') {
-    const files = key === 'core/instructions' ? value : [value];
+    const files = key === 'core/cwd-instructions' && !Array.isArray(value) ? [value] : value;
     if (!Array.isArray(files)) return false;
     let complete = true;
     for (const [index, file] of files.entries()) {
@@ -84,7 +87,7 @@ function render(key: string, value: SourceValue, rows: InstructionRow[]): boolea
     return complete;
   }
 
-  if (record(value) && value.protected === true) {
+  if ((record(value) && value.protected === true) || (key === 'core/secrets' && secretNames.safeParse(value).success)) {
     rows.push({ id: key, label: key, text: '', protected: true });
     return true;
   }
@@ -97,7 +100,8 @@ function render(key: string, value: SourceValue, rows: InstructionRow[]): boolea
       body = renderReferences(value);
       break;
     case 'core/machines':
-      body = renderMachines(value);
+    case 'core/machines/v2':
+      body = renderMachines(value, key === 'core/machines/v2');
       break;
     case 'core/date':
       if (text(value)) body = `Today's date: ${value}`;
@@ -105,11 +109,17 @@ function render(key: string, value: SourceValue, rows: InstructionRow[]): boolea
     case 'core/environment':
       if (text(value)) body = `Here is some useful information about the environment you are running in:\n${value}`;
       break;
+    case 'core/temp-dir':
+      if (text(value)) body = `Prefer ${value} over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`;
+      break;
     case 'core/skill-guidance':
       body = renderSkills(value);
       break;
     case 'core/codemode':
       body = renderCatalog(value);
+      break;
+    case 'core/codemode-agents':
+      if (text(value)) body = value;
       break;
     case 'core/agent':
       body = agent.safeParse(value).data?.active;
@@ -163,6 +173,23 @@ export function openViewerDatabase(dbPath: string): ReaderDatabase {
   }
   const { DatabaseSync }: typeof import('node:sqlite') = process.getBuiltinModule?.('node:sqlite') ?? require('node:sqlite');
   return new DatabaseSync(dbPath, { readOnly: true });
+}
+
+export function sharedSessionState(dbPath: string, session: {
+  id: string; projectID: string; location: { directory: string }; time: { created: number; updated: number };
+}) {
+  const db = openViewerDatabase(dbPath);
+  try {
+    const row = db.prepare(`SELECT directory, project_id, time_created, time_updated FROM session_v2
+      WHERE id = ? AND workspace_id IS NULL`).get(session.id);
+    const updated = z.number().safeParse(row?.time_updated).data;
+    if (!row || row.directory !== session.location.directory || row.project_id !== session.projectID
+      || row.time_created !== session.time.created || updated === undefined) return 'mismatch';
+    if (updated > session.time.updated) return 'advanced';
+    return updated === session.time.updated ? 'current' : 'mismatch';
+  } finally {
+    db.close();
+  }
 }
 
 function supports(db: ReaderDatabase, table: 'instruction_state' | 'instruction_blob', primary: string, column: string) {

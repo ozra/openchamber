@@ -13,16 +13,16 @@ const failureSchema = z.object({
 });
 
 export type ChatFile = z.infer<typeof fileSchema> & { lineEnding: string };
-export type FileFailure = z.infer<typeof failureSchema>;
+export type FileFailure = z.infer<typeof failureSchema> | { error: 'signIn' };
 
 type Request =
   | { action: 'open'; privileged: boolean; signal: AbortSignal }
-  | { action: 'save'; file: ChatFile; draft: string; confirmedOutside: boolean };
+  | { action: 'save'; file: ChatFile; draft: string; confirmed: boolean };
 
 export async function fileRequest(sessionID: string, path: string, request: Request): Promise<ChatFile | FileFailure> {
   const privileged = request.action === 'open' ? request.privileged : request.file.privileged;
   const body = { path, privileged };
-  if (request.action === 'save' && request.file.outside !== request.confirmedOutside) {
+  if (request.action === 'save' && (request.file.outside || privileged) !== request.confirmed) {
     return { error: 'confirmation-required' };
   }
   try {
@@ -34,9 +34,11 @@ export async function fileRequest(sessionID: string, path: string, request: Requ
         ...body,
         version: request.file.version,
         text: request.file.lineEnding === '\n' ? request.draft : request.draft.replaceAll('\n', request.file.lineEnding),
-        confirmedOutside: request.confirmedOutside,
+        confirmedOutside: request.file.outside && request.confirmed,
+        confirmedPrivileged: privileged ? request.confirmed : undefined,
       }),
     });
+    if (response.status === 401) return { error: 'signIn' };
     const payload: unknown = await response.json();
     if (!response.ok) return failureSchema.parse(payload);
     const file = fileSchema.parse(payload);

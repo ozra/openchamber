@@ -2707,6 +2707,7 @@ async function main(options: WebUiServerOptions = {}) {
   registerProjectIdentityRoutes(app, { projectIdentityRuntime });
   accountSync.registerRoutes(app); void accountSync.start().catch((error) => console.warn('[account-sync] not started:', error));
 
+  const canReadSessionFiles = () => openCodeLifecycleRuntime.sharesLocalFilesystem() && !process.env.OPENCHAMBER_SPACE_IDLE_STOP_FILE;
   registerSessionHostRoutes(app, {
     client: openCodeSessionClient,
     uiAuth: bootstrapResult.uiAuthController,
@@ -2716,12 +2717,8 @@ async function main(options: WebUiServerOptions = {}) {
     validateDirectoryPath, openCodeTrust,
     registerSessionProject: settingsRuntime.registerSessionProject,
     clients: uiOpenChamberEventClients, writeSseEvent,
-    managedEnvironment: () => (
-      isOpenCodeReady && openCodeProcess && !isRestartingOpenCode && !isShuttingDown
-      && !isExternalOpenCode && !ENV_SKIP_OPENCODE_START && !useWslForOpencode && !process.env.OPENCHAMBER_SPACE_IDLE_STOP_FILE
-        ? openCodeLifecycleRuntime.getManagedOpenCodeProcessEnv()
-        : null
-    ),
+    sharedOrigin: () => openCodeLifecycleRuntime.isConnectedViaSharedService() && canReadSessionFiles() ? openCodeBaseUrl : null,
+    managedEnvironment: () => canReadSessionFiles() ? openCodeLifecycleRuntime.getManagedOpenCodeProcessEnv() : null,
   });
   await featureRoutesRuntime.registerRoutes(app, {
     settingsRuntime, magicPromptRuntime,

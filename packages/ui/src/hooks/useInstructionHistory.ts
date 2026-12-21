@@ -14,10 +14,11 @@ import {
 
 const unavailable: InstructionBaseline = { status: 'unavailable', orderKnown: false, rows: [] };
 
-async function loadBaseline(session: string, signal: AbortSignal): Promise<InstructionBaseline | 'forbidden'> {
+async function loadBaseline(session: string, signal: AbortSignal): Promise<InstructionBaseline> {
     try {
         const response = await runtimeFetch(`/api/instruction-viewer/${encodeURIComponent(session)}`, { signal, cache: 'no-store' });
-        if (response.status === 403) return 'forbidden';
+        if (response.status === 401) return { ...unavailable, access: 'signIn' };
+        if (response.status === 403) return { ...unavailable, access: 'forbidden' };
         if (!response.ok) return unavailable;
         return baselineSchema.safeParse(await response.json()).data ?? unavailable;
     } catch {
@@ -70,14 +71,14 @@ export function useInstructionHistory(session: string, messages: ChatMessageEntr
         async function refresh(retried: boolean) {
             const data = await loadBaseline(scope.session, controller.signal);
             if (controller.signal.aborted) return;
-            denied = data === 'forbidden' && !retried;
+            denied = data.access === 'forbidden' && !retried;
             if (!denied) window.removeEventListener('openchamber:settings-synced', saved);
             if (denied && confirmed) {
                 denied = false;
                 void refresh(true);
                 return;
             }
-            setSnapshot({ scope, data: data === 'forbidden' ? unavailable : data });
+            setSnapshot({ scope, data });
         }
         window.addEventListener('openchamber:settings-synced', saved);
         void refresh(false);

@@ -141,7 +141,7 @@ export function resolveMarkdownFile(raw: string, directory: string, purpose: Fil
   const explicitHref = inputKind === 'href' && !fileUrl;
   if (reference && explicitHref) {
     if (reference.path.startsWith('//') || (/^[A-Za-z][A-Za-z\d+.-]*:/.test(reference.path) && !/^[A-Za-z]:[\\/]/.test(reference.path))) return null;
-    reference.path = decodeReferencePath(reference.path);
+    reference.path = decodeReferencePath(reference.path).replace(/^\/([A-Za-z]:[\\/])/, '$1');
   }
   if (!reference || !directory || !isLikelyFilePath(reference.path, purpose, explicitHref)) return null;
   const path = toAbsoluteFilePath(directory, reference.path, { preserveWhitespace: explicitHref });
@@ -183,7 +183,7 @@ export async function confirmCodePaths(code: string, directory: string, limit: n
     const bytes = code.length * 2 + matches.reduce((sum, match) => sum + match.raw.length * 2 + 32, 0);
     if (bytes <= 1024 * 1024) codePathCandidates.set(code, matches, bytes);
   }
-  const candidates = matches.filter((match) => resolveMarkdownFile(match.raw, directory)).slice(0, limit);
+  const candidates = matches.filter((match) => !/^[/\\]{2}/.test(match.raw) && resolveMarkdownFile(match.raw, directory)).slice(0, limit);
   const confirmed = await Promise.all(candidates.map(async (match) => {
     const path = await confirm(match.raw);
     return path ? { start: match.start, end: match.start + match.raw.length, raw: match.raw, path } : null;

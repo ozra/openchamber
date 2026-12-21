@@ -29,11 +29,11 @@ async function setup(overrides = {}, login = true) {
   registerInstructionViewerRoutes(app, {
     uiAuth, tunnelAuth,
     client: (directory) => ({
-      server: { info: async () => ({ version: '2.4.2' }) },
+      server: { info: async () => ({ version: overrides.version ?? '2.6.3' }) },
       agent: { get: async ({ agentID }) => ({ data: { id: agentID, permissions: overrides.permissions ?? [], system: overrides.system } }) },
       model: { list: async () => ({ data: directory === '/project'
-        ? ['gpt-astra-latest', 'gpt-astra', 'gpt-5', 'claude', 'muse', 'kimi', 'trinity', 'other']
-          .map(id => ({ providerID: 'openai', id, modelID: id, name: 'Test model' }))
+        ? ['gpt-astra-latest', 'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-astra', 'gpt-5', 'claude', 'muse', 'muse-ember', 'kimi', 'trinity', 'other']
+          .map(id => ({ providerID: 'openai', id, modelID: id, name: 'Test model', ...overrides.model }))
         : [] }) },
     }),
     enabled: async () => true,
@@ -62,7 +62,7 @@ it('returns only the public baseline for an authenticated session on the managed
 it('reconstructs the selected versioned template with model tool policy without reading history', async () => {
   const { agent, reads } = await setup();
   const { body } = await agent.get(selected).expect(200).expect('Cache-Control', 'no-store');
-  expect(body.source).toBe('gpt-6.2');
+  expect(body).toMatchObject({ source: 'gpt-astra-6.3', templateVersion: '2.6.3' });
   expect(body.text).toContain('Prefer dedicated tools');
   expect(body.text).not.toContain('OPENCODE_TOOL_GUIDANCE');
   expect(body.text).not.toContain('Use the edit tool');
@@ -80,12 +80,23 @@ it('applies agent denials and the Anthropic addition to the base template', asyn
   expect(body.text).not.toContain('Prefer dedicated tools');
 });
 
-it('resolves model families by the official model ID rules', async () => {
+it('matches the installed OpenCode renderer and model policy for each template', async () => {
+  const core = new URL('../../core/dist/', import.meta.resolve('@opencode/server/api'));
+  const { make } = await import(new URL('session/system-prompt.js', core).href);
+  const { apply } = await import(new URL('plugin/optimize.js', core).href);
+  const { modelTools } = await import(new URL('tool/model-policy.js', core).href);
   const { agent } = await setup();
-  for (const [id, source] of [['gpt-astra', 'gpt-astra'], ['gpt-5', 'gpt'], ['muse', 'meta'], ['kimi', 'kimi'], ['trinity', 'trinity']]) {
+  for (const [id, source] of [
+    ['gpt-astra-latest', 'gpt-astra-6.3'], ['gpt-6.3-astra', 'gpt-astra-6.3'], ['gpt-6.2-astra', 'gpt-6.2'],
+    ['gpt-astra', 'gpt-astra'], ['gpt-5', 'gpt'], ['muse', 'meta'], ['muse-ember', 'meta-ember'],
+    ['kimi', 'kimi'], ['trinity', 'trinity'], ['claude', 'anthropic'],
+  ]) {
     const { body } = await agent.get(selected.replace('gpt-astra-latest', id));
+    const model = { id, modelID: id, name: 'Test model' };
+    const { hidden } = modelTools({ model });
+    const tools = ['shell', 'write', 'edit', 'question'].filter(tool => !hidden.has(tool));
     expect(body.source).toBe(source);
-    if (source === 'meta') expect(body.text).toContain('Test model');
+    expect(body.text).toBe(apply(make(tools), model, tools));
   }
 });
 
@@ -96,10 +107,22 @@ it('uses only the selected agent override and withholds sensitive text', async (
   await protectedAgent.agent.get(selected).expect({ source: 'protected' });
 });
 
-it('gates reconstruction on identity, preference and runtime version', async () => {
-  const { agent, app } = await setup({ client: () => ({ server: { info: async () => ({ version: '2.5.0' }) } }) });
+it('uses the verified template revision across compatible upgrades and preserves older aliases', async () => {
+  const newer = await setup({ version: '2.7.0', model: { family: 'kimi-k3' } });
+  const { body } = await newer.agent.get(selected.replace('gpt-astra-latest', 'other'));
+  expect(body).toMatchObject({ source: 'kimi', templateVersion: '2.6.3' });
+  const older = await setup({ version: '2.4.2' });
+  expect((await older.agent.get(selected)).body).toMatchObject({ source: 'gpt-6.2', templateVersion: '2.4.2' });
+});
+
+it('gates reconstruction on identity, preference and supported response shapes', async () => {
+  const { agent, app } = await setup({ version: '3.0.0' });
   await request(app).get(selected).expect(401);
   await agent.get(selected).expect({ source: 'unsupported' });
+  const changed = await setup({ model: { modelID: null } });
+  await changed.agent.get(selected).expect({ source: 'unsupported' });
+  const changedAgent = await setup({ system: { text: 'private' } });
+  await changedAgent.agent.get(selected).expect({ source: 'unsupported' });
   const disabled = await setup({ enabled: async () => false });
   await disabled.agent.get(selected).expect(403);
 });
@@ -112,16 +135,16 @@ it('rejects anonymous password-free clients even with a cookie', async () => {
 
 it.each([
   ['disabled preference', { enabled: async () => false }, 403],
-  ['external instance', { managedEnvironment: () => null }, 200],
-  ['in-memory instance', { managedEnvironment: () => ({ OPENCODE_DB: ':memory:' }) }, 200],
+  ['external instance', { managedEnvironment: () => null }, 200, 'service'],
+  ['in-memory instance', { managedEnvironment: () => ({ OPENCODE_DB: ':memory:' }) }, 200, 'database'],
   ['restarted instance', { managedEnvironment: () => ({ ...env }) }, 200],
-  ['denied lookup', { getSession: async () => { throw new Error('private'); } }, 200],
+  ['denied lookup', { getSession: async () => { throw new Error('private'); } }, 200, 'session'],
   ['different session', { getSession: async () => ({ ...session, id: 'ses_other' }) }, 403],
   ['workspace session', { getSession: async () => ({ ...session, location: { directory: '/project', workspaceID: 'wrk_other' } }) }, 403],
   ['space session', { getSession: async () => ({ ...session, location: { directory: '/spaces/abc/repo' } }) }, 403],
-])('does not read the database for a %s', async (_name, overrides, status) => {
+])('does not read the database for a %s', async (_name, overrides, status, reason) => {
   const { agent, reads } = await setup(overrides);
-  await agent.get(endpoint).expect(status).expect('Cache-Control', 'no-store').expect(unavailable);
+  await agent.get(endpoint).expect(status).expect('Cache-Control', 'no-store').expect(reason ? { ...unavailable, reason } : unavailable);
   expect(reads).toEqual([]);
 });
 
@@ -134,7 +157,7 @@ it('rejects malformed IDs and space requests even when space dispatch is off', a
 
 it('keeps storage errors private', async () => {
   const { agent } = await setup({ readInstructionBaseline: () => { throw new Error('private'); } });
-  await agent.get(endpoint).expect(200).expect(unavailable);
+  await agent.get(endpoint).expect(200).expect({ ...unavailable, reason: 'database' });
 });
 
 it('omits text and paths from protected records', async () => {

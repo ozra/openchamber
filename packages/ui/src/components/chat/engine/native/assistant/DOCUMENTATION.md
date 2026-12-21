@@ -18,6 +18,7 @@ send preview requests through the message's list overlay.
 
 ## Invariants
 
+- A local instruction path gets an edit button only when the column supplies its chat file action. The button sits beside the disclosure so editing leaves it open or closed. Paths in the notice text never supply the button target.
 - A live part shows completed blocks (`lib/streamTextCommit.ts`) and checks
   for a newly completed one at most once per animation frame; its first block
   paints at once, because the turn's work folds when it exists (`lib/turns`)
