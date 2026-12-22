@@ -24,10 +24,19 @@ This feature is a separate, purpose-built view.
 ## Component strategy
 
 Create a fork-owned ledger component beside Raw Messages, following the additive
-variant rule in `custom-dev/README.md`. Keep Raw Messages independently
-available. Share the turn projection and chat-navigation contracts from
-`DOCUMENTATION.md`; do not fork session/message synchronization or reshape Raw
-Messages to serve the ledger.
+variant rule in "Customization strategy" in `AGENTS.md`. Keep Raw Messages independently
+available. Reuse the [turn projection](../packages/ui/src/components/chat/lib/turns/DOCUMENTATION.md)
+and the [rail's navigation targets](../packages/ui/src/components/chat/components/timelineRail/DOCUMENTATION.md).
+Read `TurnRecord.userMessage`, `assistantMessages` and tool entries in
+`activityParts` in transcript order. Check the ordered records and standalone
+entries for system notices, hidden plan controls and headers so they stay
+distinct from assistant replies. Keep message and part IDs for navigation.
+If a part lacks an ID, derive its presentation key from the message ID,
+part index and part type so reprojecting the same transcript preserves selection.
+
+Use the DeepSeek Harness layout only as a visual reference. Its packages
+assume a different event model. Build the ledger with OpenChamber primitives
+and theme tokens.
 
 ## Requirements
 

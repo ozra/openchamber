@@ -10,10 +10,9 @@ kinds: [overview, feature]
 With `mdo` installed: run `mdo --spec` and `mdo --help` once per session and use `mdo`; do not read `SPEC.md` or `templates/`. Without it: read `SPEC.md` and copy from `templates/`.
 
 Requirement tickets for the maintainer's personal OpenChamber customizations (fork-owned work).
-Before filing, check the project scope in `../AGENTS.md` under "Tickets (makedone)".
 Migrated from `custom-dev/PRD-NNN` on 2026-10-01: same numbers, old ids kept as aliases.
-Engineering guidance (customization strategy, i18n, persisted settings, validation, cross-cutting
-notes): `../custom-dev/README.md`; shared technical design: `../custom-dev/DOCUMENTATION.md`.
+Engineering guidance: "Working in this repository" in `../AGENTS.md`.
+Shipped contracts and design decisions live in each owning module's `DOCUMENTATION.md`.
 
 ## Ways of working
 
@@ -25,7 +24,7 @@ notes): `../custom-dev/README.md`; shared technical design: `../custom-dev/DOCUM
 - When mentioning a ticket to the user, include its title or filename with the id
   (e.g. "OCH-020 - Quota usage pace against reset windows"), not the id alone.
 - `done` only after focused validation, user acceptance testing and the user's explicit
-  acceptance (see "Validation and user acceptance" in `../custom-dev/README.md`). `dropped` only
+  acceptance (see "Validation and user acceptance" in `../AGENTS.md`). `dropped` only
   by the user or on their direct instruction; set `superseded_by` when another ticket absorbed it.
 - Planning metadata is required before `ready`: `depends_on` (hard blockers; explicit `[]` when
   checked), optional `deliver_with` (implemented and validated together), `complexity`

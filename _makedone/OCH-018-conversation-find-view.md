@@ -28,7 +28,7 @@ is user-turn navigation, revert, and fork. Find has a different interaction
 model: it searches every message kind, remains open during inspection, loads
 complete history, and participates in the workspace view stack.
 
-This is the additive-variant path from `custom-dev/README.md`: a new fork-owned
+This is the additive-variant path from "Customization strategy" in `AGENTS.md`: a new fork-owned
 view beside Timeline, with shared lower-level authorities rather than edits that
 turn Timeline into Find.
 

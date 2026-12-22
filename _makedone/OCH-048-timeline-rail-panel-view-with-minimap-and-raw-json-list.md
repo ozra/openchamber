@@ -23,11 +23,10 @@ chat's rail is vertical and shares the gutter with the messages, which caps both
 its width and what can be shown beside it.
 
 ## Component strategy
-A new stackable workspace view following OCH-019. It reads the transcript through
-the same source the rail uses (the turn projection, or the session's messages)
-rather than forking it. The horizontal layout rule belongs in
-`custom-dev/DOCUMENTATION.md` once refined; the view copies the rail's span
-projection, not its vertical placement.
+A stackable workspace view following OCH-019. Reuse the
+[rail's span projection](../packages/ui/src/components/chat/components/timelineRail/DOCUMENTATION.md)
+and the session's transcript. Keep horizontal placement local to the panel.
+Record proposed layout rules in this ticket until implemented.
 
 ## Requirements
 - The view turns the rail horizontal: spans run along the conversation's length,

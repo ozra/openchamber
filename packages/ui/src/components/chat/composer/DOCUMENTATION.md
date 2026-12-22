@@ -486,8 +486,7 @@ glyph in the muted text. Which glyph it shows:
   labelled "Queue message", with Steer it steers into the running turn.
   Steer, shell input, BTW, a waiting page and local or extension commands keep
   the send arrow because the action does not queue there.
-  Ctrl/Cmd+Enter sends now instead of the setting's choice, as it does for
-  Enter;
+  The immediate send shortcut depends on the [Enter preference](#enter-preference);
 - a confirmed outage: the action is disabled. Send keeps the arrow and is
   labelled "Reconnect to send", and Stop is labelled "Reconnect to stop". The
   clock is not shown, because nothing can queue while the server is
@@ -2365,6 +2364,11 @@ Autocomplete owns the arrows while its popup is open.
 - `input/useComposerDraftHistory.ts` applies the recalled text and attachments to the composer and
   places the caret.
 
+Arrow recall defaults off so moving the caret at the edge of a multiline
+draft cannot replace it. With `arrowKeyPromptHistoryEnabled` on and autocomplete
+closed, Up recalls at the start and Down at the end. Both work in an empty
+draft. Search remains available with recall off.
+
 Prompt history search uses the same history values as Arrow recall. The runtime
 shortcut registers once and routes to the focused normal composer through its
 form owner. Search state stays local to the panel. A runtime, draft, history
@@ -3022,8 +3026,11 @@ deferred Shift modifier, unless the mobile "Return key sends" setting is on. Ctr
 Send and Queue buttons retain their normal behavior. The Enter-to-send setting
 and its search entry are hidden on mobile without changing the desktop preference.
 
-With desktop **Enter sends** disabled, Ctrl/Cmd+Enter follows the normal
-queue/steer choice. Ctrl/Cmd+Shift+Enter sends immediately instead.
+Desktop starts with `enterToSendConfigured` true and `enterToSend` false.
+The configured flag matters because the unconfigured desktop fallback sends
+on Enter. With **Enter sends** off, Ctrl/Cmd+Enter follows the normal
+queue/steer choice and Ctrl/Cmd+Shift+Enter sends immediately. With it on,
+Ctrl/Cmd+Enter already sends immediately.
 
 The mobile "Return key sends" setting relabels the keycap with
 `enterkeyhint="send"` and makes it submit. In both Return modes a deferred Enter
@@ -3061,7 +3068,7 @@ The expanded desktop composer always inserts a newline with Enter, Shift+Enter
 and Alt/Option+Enter, and sends with Ctrl/Cmd+Enter; it ignores the Enter-to-send
 preference.
 
-Outside mobile and expanded mode, desktop Enter sends by default. The Chat
+Outside mobile and expanded mode, the Chat
 setting controls plain Enter there: "Send with Enter" sends on Enter, "Send with
 Ctrl/Cmd+Enter" inserts a newline. Shift+Enter and Alt/Option+Enter always insert
 a newline, and Ctrl/Cmd+Enter always sends. Ctrl/Cmd+Alt/Option+Enter keeps

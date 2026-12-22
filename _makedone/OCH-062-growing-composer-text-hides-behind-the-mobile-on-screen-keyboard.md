@@ -88,7 +88,7 @@ Still a hypothesis: not reproduced yet.
 - [ ] Same on Android Chrome; iPhone Safari is checked too, as a secondary target.
 - [ ] Draft screen and fullscreen composer behave as before or better.
 - [ ] Keyboard closes → composer returns to its normal docked position, no leftover inline styles.
-- [ ] Focused validation per `custom-dev/README.md`; oscar accepts on his phone after the swap.
+- [ ] Focused validation per "Validation and user acceptance" in `AGENTS.md`; oscar accepts on his phone after the swap.
 
 ## Out of scope
 - Native GPUI client (OCH-053..057).

@@ -45,7 +45,7 @@ content rules.
 Register fork-owned views additively. Preserve existing context-panel tabs,
 legacy components, and their routes while stackable variants are evaluated.
 Individual PRDs decide whether a view is a copied variant or an intentional
-shared modification under `custom-dev/README.md`; this epic does not authorize
+shared modification under "Customization strategy" in `AGENTS.md`; this epic does not authorize
 rewriting every registered component in place.
 
 ## State model

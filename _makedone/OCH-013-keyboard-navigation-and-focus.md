@@ -43,10 +43,7 @@ is identical no matter how the picker is reached.
 
 ## Background (current state)
 
-- **Send key** is a hardcoded heuristic, not a setting:
-  `ChatInput.tsx:1727` sets `requiresModifierToSend = isMobile ||
-  isDesktopExpanded`. On desktop, Enter still sends unless the composer is
-  expanded; there is no user-facing control.
+- **Send key** follows the [composer Enter preference](../packages/ui/src/components/chat/composer/DOCUMENTATION.md#enter-preference).
 - **Question tool** (`QuestionCard.tsx`): the custom-answer textarea has
   `autoFocus` (`:86`) and Enter submits (`:271`), but option rows are plain
   `<button>`s (`:443-490`) — Tab-reachable, no arrow-key roving focus, and no

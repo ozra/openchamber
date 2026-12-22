@@ -33,7 +33,7 @@ certain sessions/edits.
 
 ## Component strategy
 
-This is an additive fork-owned variant under `custom-dev/README.md`. Start from
+This is an additive fork-owned variant under "Customization strategy" in `AGENTS.md`. Start from
 a copy of the existing diff presentation where that gives the clearest baseline,
 then let the new module diverge. Keep the old diff independently available for
 side-by-side comparison and deliberate uptake of later upstream improvements.

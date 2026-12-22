@@ -56,9 +56,8 @@ Two constraints shape the design:
   applies here, so these keys are a composer-local setting, not a registry
   entry.
 
-Settings persistence follows the custom-dev README "Adding persisted settings":
-client type, store default and setter, hydration/apply, write path, server
-allowlist, settings search, i18n.
+Follow "Adding persisted settings" in `AGENTS.md` for the registry, server
+validation and settings search.
 
 ## Requirements
 
@@ -122,13 +121,10 @@ composer, app binding intact outside) is what keeps the two from fighting.
 - Newline insertion through the composer's normal newline path, the command
   Shift+Enter produces today.
 - `stores/useUIStore.ts`: two new persisted fields with defaults and setters.
-- `lib/persistence.ts`: hydration/apply and write path.
-- `packages/web/server/lib/opencode/settings-helpers.js`: allowlist entries
-  (without them the settings reset on restart).
+- Register both fields per "Adding persisted settings" in `AGENTS.md`.
 - Settings UI next to the existing composer controls and settings search
   entries in `lib/settings/search.ts`.
-- i18n: proper English text in `en.ts` only; other locales fall back to English,
-  per the custom-dev README.
+- Follow "Localization" in `AGENTS.md` for settings and composer text.
 - Guard with `isIMECompositionEvent` like the rest of the composer.
 
 ## Acceptance criteria
@@ -152,7 +148,7 @@ composer, app binding intact outside) is what keeps the two from fighting.
 - Unit tests for the matcher (extend `keyboardPolicy.test.ts`): the combo
   matrix, collision handling, modifier matching.
 - `bun test src/lib/persistence.test.ts` (round trip).
-- `bun test server/lib/opencode/settings-helpers.test.js` (sanitizer).
+- `bun test src/lib/settings/registry.test.ts` (registry and snapshots).
 - Manual: both keys in the prompt box on desktop and in focus mode, against a
   busy session so queue/steer is exercised, and with the prompt box unfocused
   to confirm the app binding still works.

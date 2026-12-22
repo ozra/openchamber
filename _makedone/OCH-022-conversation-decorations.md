@@ -82,6 +82,8 @@ type ConversationDecorationLayer = {
 The public payload may use lists for convenient publication. The registry
 normalizes entry targets into keyed indexes once per replacement so each
 consumer does not scan every layer item during render.
+Preserve references for unchanged scopes, channels and targets so moving a
+Find selection only notifies affected subscribers.
 
 Producers publish semantic state only. They do not publish CSS classes, colors,
 opacity values, outlines, or animation properties.
@@ -139,7 +141,8 @@ current result as selected or focused.
 - Reuse the bounded literal/regex matcher from PRD-018. A pathological regular
   expression must not freeze a visible message containing large tool output.
 - Renderer adapters own source-to-rendered-text mapping. Temporary marks must
-  not leak into cached Markdown DOM.
+  not leak into cached Markdown DOM. Clear temporary DOM marks or custom
+  highlight ranges on detach and reapply current matches on reuse.
 
 ## Composition and priority
 
@@ -179,6 +182,10 @@ property.
   hold or transition joins at the correct phase instead of restarting it.
 - One registry owner schedules hold and removal deadlines. Do not create timers
   per item, message, span, or consumer.
+  Store change time, hold end, transition end and a generation per layer.
+  Ignore callbacks from older generations so a pending removal cannot delete
+  a replacement. Consumers derive progress from the deadlines without writing
+  to the store on every frame.
 - Prefer opacity crossfades for visual state transitions. Any continuously
   animated property beyond opacity or transform requires measurement under the
   repository animation contract.

@@ -19,17 +19,17 @@ an SDK user message or hiding how the answer entered the conversation.
 
 ## Background
 
-A completed Question tool serializes answers into its tool output. `ToolPart.tsx`
-parses that output into question/answer pairs with `parseQuestionOutput`; no
-separate SDK message with `role === "user"` exists for the response.
-
-Today this makes an actual user response inherit generic tool-result treatment
-unless each view knows how to recover its meaning.
+`questionAnswersForCall` in `components/chat/message/parts/toolRow/questionOutput.ts`
+pairs recorded answer metadata with the input questions when their counts
+match. It falls back to `parseQuestionOutput` for serialized output.
+The [rail](../packages/ui/src/components/chat/components/timelineRail/DOCUMENTATION.md)
+already marks a call with a direct answer. Separate addressable records for
+each answer remain proposed.
 
 ## Shared projection
 
-- Derive question-answer presentation records from successfully parsed
-  completed Question tool output.
+- Derive question-answer presentation records from completed calls using the
+  shared metadata and output handling. Skip unanswered placeholders.
 - Each record retains the owning `turnId`, `messageId`, question `partId`, and
   question/answer index. Derive a deterministic presentation ID from those
   values.

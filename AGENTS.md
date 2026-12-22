@@ -6,25 +6,98 @@ OpenChamber provides shared web, desktop, VS Code, hosted-mobile, and native-mob
 
 This file contains only always-on repository rules and routing. Detailed workflows belong to project skills and module documentation.
 
-## Fork-local requirements
+## Working in this repository
 
-Fork customizations are tracked as makedone tickets in `_makedone/` (key `OCH`,
-formerly `custom-dev/PRD-NNN`). Before any fork-local work — refining or adding a
-ticket, implementing a customized feature, or touching `_makedone/` or
-`custom-dev/` — read the ways of working in
-`_makedone/MAKEDONE.md` (format: `mdo --spec`), and `custom-dev/README.md` (fork engineering guidance:
-customization strategy, settings, validation and user acceptance). Follow the
-context-loading rules in MAKEDONE.md instead of reading the whole backlog.
+This repository is Oscar's OpenChamber fork. These rules always apply, including
+when the user does not mention the fork. They take precedence over conflicting
+project skills. Record local exceptions here and keep upstream skills unchanged.
 
-Where a project skill and `custom-dev/README.md` disagree on a fork choice, the
-README wins for fork-local work, and the difference is recorded there rather than
-written into an upstream skill or locale file. The standing case is i18n: new or
-changed keys go to `packages/ui/src/lib/i18n/messages/en.ts` only, and every other
-locale falls back to English (OCH-039). That overrides the "every locale must hold a
-real translation" rule in `locale-ui-patterns`, which still applies to upstream
-contributions, where a real translation simply wins over the fallback.
+### Tickets
 
-## Deploying the fork
+Before adding or refining a ticket, implementing a customization or editing
+`_makedone/` or `custom-dev/`, read `_makedone/MAKEDONE.md`. Follow its rules
+for loading related tickets, attribution and status changes. Ideas start in
+`refine` with `mdo new`. Implementation starts only after `ready`.
+
+Use OCH for product changes. Track installation configuration, upgrades,
+deployments and troubleshooting with the operator. File any software defect
+found during that work separately in OCH. Keep proposals, acceptance criteria
+and status in tickets. Document shipped contracts and design reasons in the
+owning module's `DOCUMENTATION.md`. Link to the owner rather than maintaining
+a second summary.
+
+### Customization strategy
+
+When a UI change alters a component's purpose, interactions, layout role or
+visual identity, prefer a fork-owned variant beside the upstream component.
+Copy presentation code when useful. Keep both versions independently reachable
+for comparison and check upstream fixes for both after merges.
+
+Share authoritative data, transport, state, security checks and domain logic.
+Keep one owner for fetching and polling. Limit core changes to registration,
+routing, shared contracts, layout integration and narrowly extracted helpers.
+Edit the shared component directly for behavior everyone should get, shared
+correctness fixes, or when a variant would duplicate authority or require
+broad layout changes. Small settings, shortcuts and formatting usually fit here.
+Before implementing substantial UI work, record the choice and reason in the
+ticket, what stays shared and the smallest required core change.
+
+### Localization
+
+For fork copy, edit English only in `packages/ui/src/lib/i18n/messages/`.
+Use `en.settings.ts` for `settings.*` and `en.ts` for other keys. Other locales
+inherit English through dictionary spread and `formatMessage` fallback
+(OCH-039). Leave translations alone except to remove stale keys on rename or
+deletion so `messages.test.ts` keeps passing. No translation placeholders.
+Upstream contributions still follow `locale-ui-patterns` for every locale.
+
+### Adding persisted settings
+
+Follow "Adding a setting" in `packages/ui/src/lib/settings/DOCUMENTATION.md`.
+`SETTINGS_REGISTRY` owns persistence. Use the store's initial state for defaults
+and its setter for side effects. For sidebar preferences that vary by surface,
+use `scope: 'profile'` with `perSurface: true`. Regenerate both snapshots with
+`bun run settings-registry:generate`. Add server validation and a drift-test
+sample only when the registry gate is insufficient. Include the Settings
+control and search entry per `settings-ui-patterns`.
+
+### Validation and user acceptance
+
+For mobile or web changes, minimize time to screen. Run only the smallest
+check that exercises the change and build only what the user needs to try it.
+Show the result as soon as that check passes. Defer broad checks until the
+relevant commit or push gate unless the user asks for them sooner. Keep
+deployment and restart approvals in place.
+
+For other changes, start with focused checks and run broader checks when
+required by the affected contracts, tooling or generated assets. For runnable changes:
+
+1. Verify the behavior, then give the user concrete steps to try it.
+2. After user testing passes, offer optional checks as numbered choices with
+   exact commands, what each verifies and a skip option.
+3. Run only the selected optional checks. Mark `done` only after they pass
+   and the user explicitly accepts the result. Skipping optional checks
+   never waives the commit or push gates.
+
+### Before every push
+
+Run the full test suite from the repository root with `bun run test` on the
+exact revision to push. Hold the push until the entire suite and all required
+checks pass. Failed, interrupted or incomplete runs block the push, including
+unrelated failures. If the revision changes, rerun the suite. A green run
+does not authorize a push.
+
+### Shared behavior
+
+- Label turn timing and token rates as approximate. The protocol marks only
+  the end of a turn. See `packages/ui/src/sync/DOCUMENTATION.md`.
+- Icons, shortcuts and palette commands open the same picker. Improve the
+  picker itself for every entry point (OCH-013).
+- When planning stackable views, cross-view decorations or Question answer
+  projection, consult OCH-019, OCH-022 or OCH-023 respectively. These are
+  proposals. Check the owning module for what ships today.
+
+### Deploying the fork
 
 Follow the deployment runbook for the installation. Prepare and validate the bundle before
 requesting a restart. If the restart would interrupt the current agent, hand the swap to the
@@ -106,7 +179,7 @@ implementation skills unless a specialized subsystem has to be interpreted.
 
 ## Validation
 
-- Use `package.json` scripts as the command source of truth. Which checks a change needs is in `openchamber-change-discipline`.
+- Use `package.json` scripts as the command source of truth. Apply the validation timing and push gate in "Working in this repository" before the general guidance in `openchamber-change-discipline`.
 - Before every commit of source changes, `bun run check:changed` passes (`scripts/check-changed.mjs` says what it runs). Fix the new findings; the pre-existing backlog stays out of scope unless the task is that cleanup. Never silence a rule, weaken severity, or launder types to make a check pass.
 - A correction becomes a check. When the maintainer or a reviewer corrects how code is written, the fix includes a lint rule (`tools/oxlint/openchamber`) that catches the same thing next time, with the reason in the rule's message; when the correction is about what the code does, the check is a test of that behavior (`openchamber-change-discipline`, *Test Design*), never a test that reads source as text. A line in a skill is for what no check can decide.
 
@@ -139,12 +212,3 @@ decides something that will come up again.
 
 When the call is unclear, ask before building. Deciding it silently is the one
 thing that is always wrong.
-
-## Tickets (makedone)
-Use OCH tickets only for changes to the OpenChamber project. File installation-specific
-configuration, upgrades, deployments and operational troubleshooting in the operator's
-own tracking system. If investigation reveals a software defect, open a separate OCH
-ticket for the defect.
-
-OCH tickets live in `_makedone/`. Read `_makedone/MAKEDONE.md` before working with them.
-Comment headings you write as an agent: `### <YYYY-MM-DD HH:mm UTC> · <agent name> (<model>, <session id>)`. Record what your runtime exposes, omit what it does not, never invent it.

@@ -14,6 +14,10 @@ The rail owns no transcript data. Rows and their positions come from `MessageLis
 
 ## Invariants
 
+- Timeline is the default rail and can appear from the first prompt once the transcript and list are ready. The desktop prompt navigator needs 3 prompts. Mobile supports Timeline only and starts with the rail off. The enabled flag and rail choice stay on the device. Map visibility is a separate per-surface profile preference, initially `always`.
+- Span length encodes content size on a logarithmic scale. `resolveSpanLength` maps zero to `minLength` and 10,000 characters to `maxLength`. Only counts above that cutoff qualify for overflow dots. A tool counts serialized input values plus completed output or error text and any error output. Its preview shows only selected fields, so preview length cannot determine span size.
+- Prompts and direct responses sit on the start side, tools on the end side and other kinds in the center. Color distinguishes kinds that share a lane. A completed Question call with any nonblank answer gets one `:answer` marker for the call, as does an answered or declined page request. The marker keeps the message and part IDs but carries zero content characters.
+- The scroll node supplies the materialized extent and both visible edges. `canLoadEarlier` exposes the boundary of loaded history.
 - The frame maps each rendered row's start to its first painted span. The frame and pointer targets use the same painted tops, even when a collapsed header represents many calls.
 - Both the top and bottom of each span advance in conversation order across all lanes when the track is taller than one minimum marker. `findRailSpanAt` depends on ordered tops. Very dense tracks can place consecutive edges within one device pixel.
 - Every rail size is set in rem (`RAIL_SIZES_REM`) and resolved to px snapped to whole device pixels (`resolveRailMetrics`), so the rail follows the interface size setting like the rest of the UI and its thin gaps stay sharp. Only the offset that clears the overlay scrollbar is px, because the scrollbar is.
@@ -50,7 +54,7 @@ Mobile uses the same spans and jump targets as desktop. The marks are half as wi
 
 ### Why committed transcript changes and scroll geometry have separate signals
 
-LegendList announces measurement and positioning changes. The list handle also publishes after committing its rows and entries because a collapsed tool can finish without changing row size. Both signals share a frame-aligned layout scheduler capped at one refresh per 250 ms during streaming. Scroll events update only the viewport frame and are coalesced separately, once per frame. `ChatViewport` mounts the track only once the transcript is shown, so the list and scroller are present when it subscribes. Detaching the track releases the listeners and pending work.
+The list handle forwards total size changes and also publishes after committing its rows and entries because a collapsed tool can finish without changing row size. Both signals share a frame-aligned layout scheduler capped at one refresh per 250 ms during streaming. Scroll events update only the viewport frame and are coalesced separately, once per frame. `ChatViewport` mounts the track only once the transcript is shown, so the list and scroller are present when it subscribes. Detaching the track releases the listeners and pending work.
 
 ### Why the gutter shrinks around the message column
 
@@ -68,7 +72,7 @@ The preview waits 220 ms before opening so a pointer crossing the rail does not 
 
 Packing marks into the height of a collapsed tool group would put many click targets on the same pixel. The rail spreads them across the turn by weight. Those weights are a poor estimate of scroll position: a tall table in the final reply can push its estimated start far down the turn.
 
-The frame uses LegendList's positions for message rows, folds, groups and part boundaries. A collapsed group's visible tail starts at its own message slice. Only spans sharing a rendered row need estimated offsets within it. Extra height goes to the text so a table cannot stretch preceding tool headers. A text continuation keeps the original span, and the frame stays inside the painted text until the next span starts. Rebuilding these anchors during layout leaves scroll updates with two binary searches and no transcript DOM scans.
+The frame uses the transcript list's positions for message rows, folds, groups and part boundaries. A collapsed group's visible tail starts at its own message slice. Only spans sharing a rendered row need estimated offsets within it. Extra height goes to the text so a table cannot stretch preceding tool headers. A text continuation keeps the original span, and the frame stays inside the painted text until the next span starts. Rebuilding these anchors during layout leaves scroll updates with two binary searches and no transcript DOM scans.
 
 An entry ends at the position of the following row when available, so estimated sizes count before their rows mount. The projection caches by entry identity and reasoning setting, so it can reuse unchanged rows during streamed updates without serving spans for a different visibility setting.
 
@@ -116,7 +120,7 @@ The timeline controller places a message by `turnModel.messageToTurnIndex`, whic
 
 ### Why the header height is a constant
 
-LegendList's row positions start below the list header, and `getState()` does not carry the header's size (it is only a listen signal). The header in `ChatViewport` is a fixed `h-12` slot by design (`chat/lib/scroll/DOCUMENTATION.md`), so `LIST_HEADER_REM` (3rem at the current root font size) adds it back.
+The list handle reports row positions relative to the end of the header. `ChatViewport` reserves a fixed `h-12` slot, so `LIST_HEADER_REM` adds 3rem to put the rows in the scroll node's coordinates.
 
 ### Why the rail forwards the wheel
 

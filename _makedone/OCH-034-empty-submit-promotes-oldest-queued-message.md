@@ -93,13 +93,10 @@ default **true**.
   path.
 - `stores/useUIStore.ts`: new persisted boolean field, default true, with
   setter.
-- `lib/persistence.ts`: hydration/apply and write path.
-- `packages/web/server/lib/opencode/settings-helpers.js`: allowlist entry
-  (without it the setting resets on restart).
+- Register the field per "Adding persisted settings" in `AGENTS.md`.
 - Settings UI next to the composer controls and settings search entry in
   `lib/settings/search.ts`.
-- i18n: proper English text in `en.ts` only; other locales fall back to English,
-  per the custom-dev README.
+- Follow "Localization" in `AGENTS.md` for settings and composer text.
 
 ## Acceptance criteria
 
@@ -122,7 +119,7 @@ default **true**.
   small test next to the queue helpers): empty + setting on + queue non-empty
   promotes; every other combination no-ops.
 - `bun test src/lib/persistence.test.ts` (round trip).
-- `bun test server/lib/opencode/settings-helpers.test.js` (sanitizer).
+- `bun test src/lib/settings/registry.test.ts` (registry and snapshots).
 - Manual: busy session, queue a message, then empty-submit with each key; idle
   session with a queued message; setting off.
 

@@ -47,7 +47,7 @@ realistic option without new theme-conditional setting infrastructure.
   - colour: icon + colour before the directory/project name;
   - auto (wanted, decide in refine): colour on dark theme variants, dry on
     light ones, following the theme live.
-- Registry entry per "Adding persisted settings" in `custom-dev/README.md`;
+- Registry entry per "Adding persisted settings" in `AGENTS.md`;
   sidebar display toggles are usually `scope: 'profile'` with
   `perSurface: true` like `sidebarViewMode`.
 - Record the fork path decision (additive variant vs direct shared change)

@@ -879,6 +879,12 @@ the draft rows of its folder. The row is the worktree's (`WorktreeWorkRow`,
 
 ## One view
 
+The web and desktop header pin controls `sidebarKeepOpen`, a profile preference
+that defaults on. With the pin off, selecting a session or opening a new draft
+from the sidebar closes it, including after worktree creation. Mobile and
+VS Code handle navigation separately. This pin controls the sidebar itself,
+independently of pinned sessions and their placement in project lists.
+
 The desktop and web sidebar has one view. `sidebarGrouping`
 (`useSessionDisplayStore`, per surface) groups works under their projects or
 in one list by time; until the user picks one it follows the Tree / List pair
