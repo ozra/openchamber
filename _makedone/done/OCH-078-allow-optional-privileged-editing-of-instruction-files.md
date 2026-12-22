@@ -1,5 +1,5 @@
 ---
-status: review
+status: done
 kind: feature
 assignee:
 priority: normal
@@ -10,6 +10,7 @@ related: []
 created: 2026-12-12 22:43
 complexity: large
 estimated_effort: "3"
+ended: 2026-12-22 09:21
 ---
 # Allow optional privileged editing of instruction files
 
@@ -72,3 +73,11 @@ Approved UI-only recovery succeeded 21:51:57 UTC, deployment och-deploy-OCH-078-
 ### 2026-12-20 21:59 · OpenCode (GPT-6.3 Astra, ses_d6a8f6e18ffe7sxgtjUEo3mI2e)
 
 The supervisor kept the UI-only swap for och-deploy-OCH-078-20261220-225151-8e3699fd7599bcbd at the 21:58:57 UTC deadline. Wrapper and supervisor both exited 0. PID 499903 stayed unchanged and served UI hashes matched on all 10 checked paths. Local OpenChamber :3096 returned HTTP 200 in 5 ms. Direct shared OpenCode passed in 80 ms. Public OpenChamber returned HTTP 200 in 97 ms, report only. No recovery or deployment follow-up needed. Editor acceptance remains separate.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Oscar accepted the work and requested closure of all remaining tickets in the batch.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Set status=done; moved to done/.

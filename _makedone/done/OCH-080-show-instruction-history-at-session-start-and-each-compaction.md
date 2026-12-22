@@ -1,5 +1,5 @@
 ---
-status: review
+status: done
 kind: feature
 assignee:
 priority: normal
@@ -10,6 +10,7 @@ related: []
 created: 2026-12-13 10:18
 complexity: large
 estimated_effort: "3"
+ended: 2026-12-22 09:21
 ---
 # Show instruction history at session start and each compaction
 
@@ -80,3 +81,11 @@ Oscar accepted the deployed viewer refinement after the supervisor had already r
 ### 2026-12-20 16:17 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
 
 Replaced a test-only matcher unsupported by the workspace type declaration with an exact partial-total label check. All 10 focused tests and UI type-check pass.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Oscar accepted the work and requested closure of all remaining tickets in the batch.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Set status=done; moved to done/.

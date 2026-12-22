@@ -1,5 +1,5 @@
 ---
-status: review
+status: done
 kind: feature
 assignee:
 priority: normal
@@ -10,6 +10,7 @@ related: []
 created: 2026-12-12 22:50
 complexity: large
 estimated_effort: "3"
+ended: 2026-12-22 09:21
 ---
 # Open and edit files referenced anywhere in chat
 
@@ -84,3 +85,11 @@ Oscar confirmed the yellow cursor refinement is done. The deployment acceptance 
 ### 2026-12-21 12:59 · OpenCode (GPT-6.3 Astra, ses_d6758c754ffe2j4xgtW4SsnFSB)
 
 The UI-only swap wrapper for och-deploy-OCH-079-20261221-135024-b0344f7ce6327917 exited 0. At the 12:57:31 UTC deadline, local OpenChamber :3096 returned HTTP 200 and direct shared OpenCode passed. Public OpenChamber returned HTTP 200 in the separate report-only check. PID 499903 stayed unchanged and served hashes matched all 10 paths. The supervisor kept the swap and exited 0. No restart, recovery or deployment follow-up was needed.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Oscar accepted the work and requested closure of all remaining tickets in the batch.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Set status=done; moved to done/.

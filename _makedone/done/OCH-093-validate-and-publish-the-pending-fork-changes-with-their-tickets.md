@@ -1,5 +1,5 @@
 ---
-status: review
+status: done
 kind: feature
 assignee:
 priority: normal
@@ -10,6 +10,7 @@ related: []
 created: 2026-12-21 13:06
 complexity: small
 estimated_effort: 0.5 dev-days
+ended: 2026-12-22 09:21
 ---
 # Validate and publish the pending fork changes with their tickets
 
@@ -45,3 +46,11 @@ Full bun run check:changed passed with Node 24.22.3 and NODE_OPTIONS=--max-old-s
 ### 2026-12-21 13:15 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
 
 Set status=review.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Oscar requested closure. The push to origin/main was verified at 877ee69c4c with a clean checkout. The standing ticket inclusion rule is in _makedone/MAKEDONE.md. Keep this record as history of the completed gate fixes and push.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Set status=done; moved to done/.

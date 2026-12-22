@@ -1,5 +1,5 @@
 ---
-status: review
+status: done
 kind: feature
 assignee:
 priority: normal
@@ -10,6 +10,7 @@ related: []
 created: 2026-12-12 10:37
 complexity: large
 estimated_effort: "5"
+ended: 2026-12-22 09:21
 ---
 # Show instruction history in chat and the timeline rail
 
@@ -84,3 +85,11 @@ Approved refinement: classify completed AGENTS.md reads as directory instruction
 ### 2026-12-20 00:30 · OpenCode (GPT-6.3 Astra, ses_d6f5866b9ffe5xXfsErzlnSs2D)
 
 Implemented session read notices alongside the original calls. Automatic nested loads use Instructions added. Checked 47 focused tests plus a rendered MessageList fixture with mobile rail navigation and recorded output. Review caught a namespaced read variant, now covered. About 50 lines added across source, docs and tests, 27 test lines and 3 guards. Pending user acceptance.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Oscar accepted the work and requested closure of all remaining tickets in the batch.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Set status=done; moved to done/.

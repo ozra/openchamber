@@ -1,5 +1,5 @@
 ---
-status: review
+status: done
 kind: feature
 assignee:
 priority: normal
@@ -10,6 +10,7 @@ related: []
 created: 2026-12-20 09:46
 complexity: large
 estimated_effort: "5"
+ended: 2026-12-22 09:21
 ---
 # Support shared OpenCode and upgrades in instruction history and chat editing on Windows and Linux
 
@@ -76,3 +77,11 @@ Oscar reports the edit problem persists in the Jeeves session after the UI swap.
 ### 2026-12-20 16:17 · OpenCode (GPT-6.3 Astra, ses_d6c5c28b8ffedE1A75h04c7THm)
 
 The supplied screenshots isolate the failure to privilege handling, not the viewer. An isolated authenticated browser now opens /opt/AGENTS.md through the elevated file helper. Production activation and user validation remain under OCH-078.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Oscar accepted the work and requested closure of all remaining tickets in the batch.
+
+### 2026-12-22 09:21 · assistant (GPT-6.3 Astra, ses_d6765ad2cffeac1S9pwpUT9MN4)
+
+Set status=done; moved to done/.
