@@ -2,12 +2,19 @@ import React from 'react';
 import { ContextMenu as BaseContextMenu } from '@base-ui/react/context-menu';
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu';
 
+type RenderGrid = (close: () => void) => React.ReactNode;
+
+function GridContent({ render, close }: { render: RenderGrid; close: () => void }) {
+  return render(close);
+}
+
 export const MobileRowMenu: React.FC<{
   disabled?: boolean;
   blockOutsideTap?: boolean;
   menu: React.ReactNode;
+  renderGrid?: RenderGrid;
   children: React.ReactNode;
-}> = ({ disabled = false, blockOutsideTap, menu, children }) => {
+}> = ({ disabled = false, blockOutsideTap, menu, renderGrid, children }) => {
   const openedByPress = React.useRef(false);
   const [open, setOpen] = React.useState(false);
   return (
@@ -15,6 +22,7 @@ export const MobileRowMenu: React.FC<{
       disabled={disabled}
       open={blockOutsideTap ? open : undefined}
       onOpenChange={(next, details) => {
+        if (renderGrid && details.reason === 'outside-press') return details.cancel();
         if (blockOutsideTap) setOpen(next);
         openedByPress.current = next && details.event.type.startsWith('touch');
       }}
@@ -34,13 +42,17 @@ export const MobileRowMenu: React.FC<{
       {blockOutsideTap && (
         <BaseContextMenu.Portal>
           <BaseContextMenu.Backdrop
-            className="fixed inset-0 z-50 touch-none"
+            className={renderGrid ? 'fixed inset-0 z-50 touch-none bg-background/35' : 'fixed inset-0 z-50 touch-none'}
             onPointerDown={() => { openedByPress.current = false; }}
             onClick={() => { if (!openedByPress.current) setOpen(false); }}
           />
         </BaseContextMenu.Portal>
       )}
-      <ContextMenuContent>{menu}</ContextMenuContent>
+      {renderGrid ? (
+        <BaseContextMenu.Portal>
+          <GridContent render={renderGrid} close={() => setOpen(false)} />
+        </BaseContextMenu.Portal>
+      ) : <ContextMenuContent>{menu}</ContextMenuContent>}
     </ContextMenu>
   );
 };

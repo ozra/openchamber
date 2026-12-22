@@ -2971,7 +2971,7 @@ export const settingsDict = {
   'settings.openchamber.sidebar.title': 'Sidebar',
   'settings.openchamber.sidebar.showArchiveButton': 'Show archive button on session rows',
   'settings.openchamber.sidebar.sessionMenu': 'Session menu style',
-  'settings.openchamber.sidebar.sessionMenuInfo': 'With the grid, tap a session for actions and tap again to open it. With the list, tap to open a session or press and hold for actions.',
+  'settings.openchamber.sidebar.sessionMenuInfo': 'Tap a session to open it. Press and hold for actions.',
   'settings.openchamber.sidebar.sessionMenuGrid': 'Floating grid',
   'settings.openchamber.sidebar.sessionMenuList': 'List',
   'settings.openchamber.sidebar.sessionMenuLabels': 'Show labels on grid buttons',

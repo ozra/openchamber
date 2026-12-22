@@ -274,7 +274,9 @@ test('a tap on the row away from the badge still opens the parent', async () => 
   useSessionDisplayStore.setState({ showSubagentSessions: false });
   await askPermissionOnSubagent();
   await render(row());
-  await tap(host.querySelector<HTMLElement>('button.h-9'));
+  await act(async () => {
+    host.querySelector('button.h-9')?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  });
   expect(opened).toEqual([['ses_parent', '/project']]);
 });
 

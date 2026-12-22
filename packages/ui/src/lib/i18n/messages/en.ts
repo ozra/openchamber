@@ -522,8 +522,6 @@ export const dict = {
   'mobile.sessions.grid.confirm': 'Confirm',
   'mobile.sessions.grid.read': 'Mark read',
   'mobile.sessions.grid.unread': 'Mark unread',
-  'mobile.sessions.grid.open': 'Open',
-  'mobile.sessions.grid.openAria': 'Open {title}',
   'mobile.sessions.grid.track': 'Track',
   'mobile.sessions.grid.copy': 'Copy ID',
   'mobile.sessions.grid.move': 'Move to project',

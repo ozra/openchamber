@@ -3,7 +3,7 @@ import { Icon } from '@/components/icon/Icon';
 import { SessionActivityDuration } from '@/components/session/SessionActivityDuration';
 import { SessionActivityIndicator } from '@/components/session/SessionActivityIndicator';
 import { toggleSessionRead } from '@/components/session/sessionReadActions';
-import { SessionTileMenu, type SessionShortcut, type SessionTap } from './SessionTileMenu';
+import { SessionTileMenu, type SessionShortcut } from './SessionTileMenu';
 import { useMobileMoveToProject } from './useMobileMoveToProject';
 import { MenuAvailability } from '@/components/ui/menu-availability';
 import { useFolderGoneLabel } from '@/components/session/sidebar/sessions/useFolderGoneLabel';
@@ -132,7 +132,6 @@ export const MobileSessionRow: React.FC<{
   const directory = getSessionDirectory(session);
   const unavailable = useMachineActionUnavailable(directory);
   const grid = useSessionDisplayStore((s) => s.mobileSessionGrid);
-  const [tap, setTap] = React.useState<SessionTap | null>(null);
   const move = useMobileMoveToProject(session, row.archived);
   const { revealed, armed, renaming } = useMobileRowSwipe(row.key);
   const title = session.title?.trim() || t('mobile.sessions.untitled');
@@ -221,17 +220,12 @@ export const MobileSessionRow: React.FC<{
     : undefined;
 
   const setRevealed = (next: boolean) => useMobileSidebarRowsStore.getState().setRevealed(row.key, next);
-  const openSession = () => selectMobileSession(session, row.projectId, actions.close);
-  const select = (event: React.MouseEvent) => {
+  const select = () => {
     if (revealed) {
       setRevealed(false);
       return;
     }
-    if (grid && event.detail > 0) {
-      setTap({ id: session.id, x: event.clientX, y: event.clientY, time: event.timeStamp });
-    } else {
-      openSession();
-    }
+    selectMobileSession(session, row.projectId, actions.close);
   };
   const stopRename = () => useMobileSidebarRowsStore.getState().stopRename();
   const guestActions = guestSessionActions(useGuestActions([directory, projectRoot]), isCurrent);
@@ -286,7 +280,7 @@ export const MobileSessionRow: React.FC<{
   const titleText = (
     <Title {...(inWorkZone ? {
       type: 'button' as const,
-      onClick: (event: React.MouseEvent) => { event.stopPropagation(); select(event); },
+      onClick: (event: React.MouseEvent) => { event.stopPropagation(); select(); },
     } : {})} dir="auto" className={cn('block min-w-0 truncate oc-ui-start-align typography-ui-label', !(inWorkZone && toggle) && 'flex-1', inWorkZone && 'text-start [--oc-mobile-button-min-height:0px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', mobileSessionTitleClass({ active: highlighted, repeat: row.repeat, unread: showUnread, running: isStreaming, pending: pendingRequests }))}>
       {title}
     </Title>
@@ -388,7 +382,7 @@ export const MobileSessionRow: React.FC<{
     </>;
   }
 
-  const renderMenu = (point: SessionTap | null) => {
+  const renderMenu = (close?: () => void) => {
     const readIconName = isUnread ? 'mail-open' : 'mail';
     const read: SessionShortcut = {
       icon: readIconName,
@@ -420,15 +414,13 @@ export const MobileSessionRow: React.FC<{
       guests={guestActions}
       runGuest={runGuestAction}
       unavailable={unavailable}
-      hint={point ? undefined : hint}
-      items={point ? [pinItem, link, lead] : [read, rename, pinItem, track, lead, link, archive]}
+      hint={close ? undefined : hint}
+      items={close ? [pinItem, link, lead] : [read, rename, pinItem, track, lead, link, archive]}
     />;
-    if (!point) return list;
+    if (!close) return list;
     return (
       <SessionTileMenu
-        tap={point}
-        close={() => setTap(null)}
-        open={openSession}
+        close={close}
         remove={() => { void runMobileSubtreeAction('delete', session, t); }}
         title={title}
         unavailable={unavailable}
@@ -476,13 +468,10 @@ export const MobileSessionRow: React.FC<{
         : content}
     </MobileSwipeActionsRow>
   );
-  return grid ? <>
-    {swipeRow}
-    {tap?.id === session.id && renderMenu(tap)}
-    {move.picker}
-  </> : (
-    <MobileRowMenu blockOutsideTap disabled={renaming || revealed} menu={renderMenu(null)}>
+  return <>
+    <MobileRowMenu blockOutsideTap disabled={renaming || revealed} menu={grid ? null : renderMenu()} renderGrid={grid ? renderMenu : undefined}>
       {swipeRow}
     </MobileRowMenu>
-  );
+    {grid && move.picker}
+  </>;
 };
