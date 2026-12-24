@@ -51,3 +51,19 @@ Review found that temporary edits during testing could change what was tested an
 ### 2026-12-24 09:09 · GPT-6.3 Astra (openai/gpt-6.3-astra, ses_d6020ab54ffewRZQPVqPDS1V2j)
 
 Set status=review.
+
+### 2026-12-24 21:28 · GPT-6.3 Astra (openai/gpt-6.3-astra, ses_d6020ab54ffewRZQPVqPDS1V2j)
+
+Oscar explicitly requested a per-publication --skip-tests option after browser runs exhausted memory. Keep the suite mandatory by default, require an explicit waiver for that push and preserve all other publication checks. The old command rejects the flag before Git runs.
+
+### 2026-12-24 21:28 · GPT-6.3 Astra (openai/gpt-6.3-astra, ses_d6020ab54ffewRZQPVqPDS1V2j)
+
+Set status=in-progress.
+
+### 2026-12-24 21:34 · GPT-6.3 Astra (openai/gpt-6.3-astra, ses_d6020ab54ffewRZQPVqPDS1V2j)
+
+Added a per-invocation --skip-tests option for explicit owner waivers. Four publisher tests passed, including default failure handling, invalid flags and intact Git guards. A local bare remote verified matching main and tag with the CLI override. Independent review found no issues. Earlier full-suite runs failed or stopped under memory pressure and did not publish. The three image viewer cases passed in separate processes, not the entire suite.
+
+### 2026-12-24 21:34 · GPT-6.3 Astra (openai/gpt-6.3-astra, ses_d6020ab54ffewRZQPVqPDS1V2j)
+
+Set status=review.

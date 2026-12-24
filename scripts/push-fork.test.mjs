@@ -36,8 +36,8 @@ function fixture(overrides = {}) {
       default: throw new Error(`Unexpected operation: ${command}`);
     }
   };
-  const publish = () => pushFork({
-    git,
+  const publish = (args = []) => pushFork({
+    git, args,
     testSuite: directory => { state.tested = directory; state.duringTests?.(state); },
   });
   return { state, publish };
@@ -53,6 +53,25 @@ test('one atomic publication for the tested main tip, starting at orc1', () => {
   expect(state.pushes[0]).toContain('--atomic');
   expect(state.pushes[0]).toContain(`${head}:refs/heads/main`);
   expect(state.pushes[0]).toContain(`${head}:refs/tags/orc1-2.10.2`);
+});
+
+test('only an explicit single --skip-tests skips the checkout and suite, not the Git safeguards', () => {
+  const { state, publish } = fixture();
+  for (const args of [['--skip-test'], ['--skip-tests', '--skip-tests'], ['--skip-tests', '--force']]) {
+    expect(() => publish(args)).toThrow('Usage');
+  }
+  expect(state.pushes).toHaveLength(0);
+  expect(publish(['--skip-tests'])).toBe('2.10.2-orc1');
+  expect(state.checkout).toBeUndefined();
+  expect(state.tested).toBe(false);
+  const normal = fixture();
+  normal.publish();
+  expect(state.pushes).toEqual(normal.state.pushes);
+  for (const options of [{ dirty: ' M package.json' }, { diverged: true }, { url: 'wrong' }, { remote: head }]) {
+    const blocked = fixture(options);
+    expect(() => blocked.publish(['--skip-tests'])).toThrow();
+    expect(blocked.state.pushes).toHaveLength(0);
+  }
 });
 
 test('a rejected push consumes no number and the sequence survives a base upgrade', () => {

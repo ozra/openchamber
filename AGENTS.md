@@ -81,7 +81,7 @@ required by the affected contracts, tooling or generated assets. For runnable ch
 
 ### Before every push
 
-Run the full test suite from the repository root with `bun run test` on the
+By default, run the full test suite from the repository root with `bun run test` on the
 exact revision to push. Hold the push until the entire suite and all required
 checks pass. Failed, interrupted or incomplete runs block the push, including
 unrelated failures. If the revision changes, rerun the suite. A green run
@@ -89,8 +89,13 @@ does not authorize a push.
 
 For an explicitly authorized push to `ozra/openchamber` main, use
 `bun run fork:push` from a clean main checkout. It runs the full suite itself,
-then publishes the tested commit and its numbered tag atomically. A plain
+then publishes the commit and its numbered tag atomically. A plain
 push bypasses numbering. Never move or delete published `orc` tags.
+
+Only when Oscar explicitly authorizes pushing without the full suite for
+this publication, use `bun run fork:push --skip-tests`. This waives only
+the full-suite requirement for that push. Keep the pre-commit checks and
+report any failed or incomplete runs. A request to push alone is not a waiver.
 
 ### Shared behavior
 

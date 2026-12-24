@@ -1,18 +1,23 @@
 # Fork publications
 
 `bun run fork:push` publishes a clean `main` to `ozra/openchamber` after the
-full suite passes. It takes no arguments. Only run it when a push is approved.
+full suite passes. Only run it when a push is approved.
 Direct pushes and merges on GitHub bypass numbering.
+
+With the explicit waiver described in [Before every push](../AGENTS.md#before-every-push),
+`--skip-tests` skips the detached checkout, install and suite for one
+invocation. It prints a warning and keeps all Git checks. A failed test
+run never retries with the flag automatically.
 
 The remote lightweight tag `orc1-2.10.2` identifies the first publication
 as `2.10.2-orc1`. The next number follows the highest remote `orcN-` tag,
 regardless of the number of commits or a change in the base version. Keep
 these tags immutable. They do not trigger upstream `v*` release workflows.
 
-The remote tip must be an ancestor of the tested commit. Tests run in a
+The remote tip must be an ancestor of the commit being published. Tests run in a
 detached worktree with a frozen install so concurrent edits in the original
 checkout cannot change what the suite tested. The publisher checks the local
-and remote tips and the next number again after testing. An explicit lease
+and remote tips and the next number again before pushing. An explicit lease
 guards the main update. If the remote changed, reconcile main and rerun.
 The local tag is a convenience for offline builds. A local tag failure after
 the push does not undo a successful publication.

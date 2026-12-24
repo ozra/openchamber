@@ -33,21 +33,27 @@ function publication(git, revision, base) {
   return { previous, tag: `orc${number}-${base}`, version: `${base}-orc${number}` };
 }
 
-export function pushFork({ git, testSuite }) {
+export function pushFork({ git, testSuite, args = [] }) {
+  const skipTests = args.length === 1 && args[0] === '--skip-tests';
+  if (args.length && !skipTests) throw new Error('Usage: bun run fork:push [--skip-tests]');
   const revision = cleanMain(git);
   const { version: base } = JSON.parse(git('show', `${revision}:packages/web/package.json`));
   if (!/^\d+\.\d+\.\d+$/.test(base)) throw new Error('Expected a stable upstream version.');
   const { previous, tag, version } = publication(git, revision, base);
-  const checkout = join(tmpdir(), `openchamber-publish-${randomUUID()}`);
-  git('worktree', 'add', '--detach', checkout, revision);
-  try {
-    testSuite(checkout);
-  } finally {
-    git('worktree', 'remove', checkout);
+  if (skipTests) {
+    console.warn(`Skipping the full test suite for ${version} (${revision}) because --skip-tests was set.`);
+  } else {
+    const checkout = join(tmpdir(), `openchamber-publish-${randomUUID()}`);
+    git('worktree', 'add', '--detach', checkout, revision);
+    try {
+      testSuite(checkout);
+    } finally {
+      git('worktree', 'remove', checkout);
+    }
   }
-  if (cleanMain(git) !== revision) throw new Error('The revision changed during testing. Run again.');
+  if (cleanMain(git) !== revision) throw new Error('The revision changed before publication. Run again.');
   const verified = publication(git, revision, base);
-  if (verified.previous !== previous || verified.tag !== tag) throw new Error('The remote changed during testing. Run again.');
+  if (verified.previous !== previous || verified.tag !== tag) throw new Error('The remote changed before publication. Run again.');
   git('push', '--atomic', '--no-follow-tags', `--force-with-lease=${main}:${previous}`,
     'origin', `${revision}:${main}`, `${revision}:refs/tags/${tag}`);
   try {
@@ -61,8 +67,8 @@ export function pushFork({ git, testSuite }) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const cwd = fileURLToPath(new URL('../', import.meta.url));
   try {
-    if (process.argv.length !== 2) throw new Error('fork:push takes no arguments.');
     const version = pushFork({
+      args: process.argv.slice(2),
       git: (...args) => execFileSync('git', ['--no-replace-objects', ...args], { cwd, encoding: 'utf8' }).trim(),
       testSuite: checkout => {
         const bun = resolveBunExecutable();
