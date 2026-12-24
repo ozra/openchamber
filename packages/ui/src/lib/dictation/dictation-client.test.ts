@@ -1,6 +1,6 @@
 import { describe, expect, jest, test } from 'bun:test';
 import type { RelayTunnelWebSocket } from '@/lib/relay/tunnel-client';
-import { DictationClient, type DictationClientMessage, type DictationServerMessage } from './dictation-client';
+import { DictationClient, readDictationDiagnostics, type DictationClientMessage, type DictationServerMessage } from './dictation-client';
 import { DictationStreamSender } from './dictation-stream-sender';
 import { serve, type ServerWebSocket } from 'bun';
 import { z } from 'zod';
@@ -80,6 +80,53 @@ async function startedClient({ client, first }: ReturnType<typeof setup>, dictat
 }
 
 describe('DictationClient reconnect', () => {
+    test('distinguishes a stalled dial from an open socket missing ready, keeping only bounded metadata', async () => {
+        const stalled = new DictationClient(async phase => {
+            phase('auth');
+            await deferred().promise;
+            return new FakeSocket();
+        });
+        await expect(stalled.ensureConnected(250)).rejects.toThrow('timed out');
+        expect(readDictationDiagnostics().slice(-3).map(row => row.event)).toEqual(['connect', 'auth', 'connect_timeout']);
+        const socket = new FakeSocket();
+        const client = new DictationClient(async () => socket);
+        const waiting = client.ensureConnected(250);
+        await Promise.resolve();
+        socket.onopen?.();
+        await expect(waiting).rejects.toThrow('timed out');
+        socket.onclose?.({ code: 1006, reason: 'sensitive' });
+        const rows = readDictationDiagnostics();
+        expect(rows.slice(-3).map(row => row.event)).toEqual(['socket_open', 'connect_timeout', 'close']);
+        expect(rows.at(-1)?.code).toBe(1006);
+        expect(JSON.stringify(rows)).not.toContain('sensitive');
+        for (let i = 0; i < 205; i++) socket.onclose?.({ code: 1006, reason: 'sensitive' });
+        expect(readDictationDiagnostics()).toHaveLength(200);
+    });
+
+    test('links the server trace to the stream without copying untrusted payloads', async () => {
+        const { client, first } = setup();
+        const dictationId = 'sensitive-id';
+        const trace_id = 'ab'.repeat(16);
+        const started = client.startDictationStream(dictationId, FORMAT, {
+            correct: true, openaiCompatible: { apiKey: 'sensitive-key', baseUrl: 'sensitive-url' },
+        });
+        await first.started.promise;
+        first.emit({ type: 'trace', dictationId, trace_id: 'sensitive' });
+        first.emit({ type: 'trace', dictationId, trace_id });
+        first.emit({ type: 'ack', dictationId });
+        await started;
+        client.sendDictationStreamChunk(dictationId, 0, 'sensitive-audio');
+        const finish = client.finishDictationStream(dictationId, 0);
+        first.emit({ type: 'final', dictationId, text: 'sensitive-text' });
+        await finish;
+        const rows = readDictationDiagnostics();
+        expect(rows.filter(row => row.trace_id === trace_id).map(row => row.event)).toEqual(['trace', 'ack', 'finish', 'final']);
+        expect(rows.find(row => row.stream === rows.at(-1)?.stream)?.correction_requested).toBe(true);
+        expect(JSON.stringify(rows)).not.toContain('sensitive');
+        rows.pop();
+        expect(readDictationDiagnostics().at(-1)?.event).toBe('final');
+        client.cancelAllForRuntimeSwitch();
+    });
     test('a dropped socket fails native capture but still resends a local start', async () => {
         const { client, first, second } = setup();
         const failures: string[] = [];
@@ -400,6 +447,48 @@ async function drainPeerMessages(client: DictationClient, send: (message: Dictat
         unsubscribe();
     }
 }
+
+test('a socket without ready reports only dial metadata over HTTP and retries a transient failure', async () => {
+    const previous = getRuntimeUrlResolver();
+    const reports: string[] = [];
+    const received = deferred();
+    let dial: string | null = null;
+    const server = serve({
+        hostname: '127.0.0.1', port: 0,
+        async fetch(request, server) {
+            const url = new URL(request.url);
+            if (url.pathname === '/api/dictation/connection-failure' && request.method === 'POST') {
+                reports.push(await request.text());
+                if (reports.length === 2) received.resolve();
+                return new Response(null, { status: reports.length === 1 ? 503 : 204 });
+            }
+            dial = url.searchParams.get('dial_id');
+            if (!server.upgrade(request)) return new Response(null, { status: 404 });
+        },
+        websocket: { message() {} },
+    });
+    const client = new DictationClient();
+    try {
+        setRuntimeUrlResolver(createRuntimeUrlResolver({ apiBaseUrl: `http://127.0.0.1:${server.port}` }));
+        setRuntimeUrlAuthToken('private-test-token', Date.now() + 600000);
+        await expect(client.ensureConnected(250)).rejects.toThrow('timed out');
+        await received.promise;
+        const schema = z.object({ dial_id: z.string().regex(/^[a-f0-9]{32}$/), age_ms: z.number(),
+            phases: z.array(z.object({ event: z.string() })) });
+        const [initial, retry] = reports.map(raw => schema.parse(JSON.parse(raw)));
+        expect(retry.age_ms > initial.age_ms).toBe(true);
+        expect(retry.dial_id).toBe(dial);
+        expect(initial.dial_id).toBe(dial);
+        expect(retry.phases.map(p => p.event)).toContain('socket_open');
+        expect(retry.phases.map(p => p.event)).toContain('connect_timeout');
+        expect(/private-test-token|127\.0\.0\.1|oc_url_token/.test(reports.join(''))).toBe(false);
+    } finally {
+        client.cancelAllForRuntimeSwitch();
+        setRuntimeUrlResolver(previous);
+        setRuntimeUrlAuthToken('', 0);
+        await server.stop(true);
+    }
+});
 
 async function withClient(run: (fixture: {
     client: DictationClient;

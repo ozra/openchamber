@@ -1,3 +1,4 @@
+import { dictationEvents } from './diagnostics.js';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from 'events';
 
@@ -711,6 +712,7 @@ describe('DictationStreamManager', () => {
     };
 
     it('sends the corrected text as final when the start options ask for it', async () => {
+      const logs = vi.spyOn(dictationEvents, 'publish');
       const calls = [];
       const { messages, session } = await dictate({
         correct: true,
@@ -722,6 +724,9 @@ describe('DictationStreamManager', () => {
       await waitFor(() => messages.some((m) => m.type === 'final'));
       expect(messages.find((m) => m.type === 'final').payload.text).toBe('такий і здибав');
       expect(calls).toEqual([{ text: 'таку з дибав', options: { language: 'uk' } }]);
+      expect(logs).toHaveBeenCalledWith(expect.stringMatching(/trace_id=[a-f0-9]{32} event=final correction_applied=true$/));
+      expect(JSON.stringify(logs.mock.calls)).not.toMatch(/дибав/);
+      logs.mockRestore();
       expect(session.closed).toBe(true);
     });
 

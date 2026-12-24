@@ -6,6 +6,17 @@ This module owns microphone capture, chunk conversion, ordered replay and the ru
 
 ## Invariants
 
+- `console.table(window.openChamberDictationDiagnostics())` shows a snapshot of
+  up to 200 events for the latest three dials and streams in this page. Reloading clears them. `at` is epoch ms;
+  `elapsed_ms` starts at dial for socket events and at first request for stream
+  events. Join rows by `attempt` for a shared socket and `stream` for a single
+  dictation. The server supplies `trace_id` only once it sees a start. A timeout
+  before `socket_open` or between open and `ready` also triggers an HTTP report.
+  A random `dial_id` joins the WebSocket upgrade to the failed dial even if no
+  speech reaches the server. Send only phase names, elapsed ms and close codes.
+  Delivery is best effort: retry transient failures on this runtime only, while
+  the page is open and the attempt is recent. Never retry the recording itself.
+  The ring excludes user data, URLs, credentials, error details and close reasons.
 - PCM segments stay buffered until completion. For local and HTTP providers, reconnect resumes the same dictation and replays from the server's last acknowledged sequence; a fresh stream can replay from the first segment. A failed start retains segments for retry, and finish surfaces the failure.
 - Microphone level subscriptions bypass React state because audio-rate updates otherwise redraw the entire overlay. Capture emits mono 16 kHz PCM16LE chunks while preserving a separate live waveform signal.
 - Audio context creation and resume occur inside the starting gesture before permission resolves. A stopped pending start retires its graph immediately and releases a late stream; it reports no error to an owner that has already gone away.

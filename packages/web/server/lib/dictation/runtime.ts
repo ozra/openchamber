@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { createDiagnostics, dialFailure, dictationEvents } from './diagnostics.js';
 
 import { WebSocketServer } from 'ws';
 import type { IncomingMessage, Server } from 'node:http';
@@ -8,6 +10,7 @@ import type { RequestOriginChecker } from '../security/request-security.js';
 import type { createUiAuth } from '../ui-auth/ui-auth.js';
 
 import { DictationStreamManager } from './stream-manager.js';
+import { waitForNativeReplays } from './native-streaming-session.js';
 import { createDictationService } from './service.js';
 import { createTranscriptCorrector } from './transcript-correction.js';
 import { isOpaqueOriginRequest, isPasswordlessSocketOriginAllowed, needsSocketAuth } from '../security/request-security.js';
@@ -34,6 +37,7 @@ export interface DictationRuntimeDependencies {
 type DictationWireMessage = { type: 'ready' | 'pong' } | {
   type: string;
   dictationId: string;
+  trace_id?: string;
   text?: string;
 };
 
@@ -86,14 +90,6 @@ function trackedClients(server: DictationWebSocketServer) {
   return clients;
 }
 
-const parseRequestPathname = (url: string | undefined) => {
-  try {
-    return new URL(String(url), 'http://localhost').pathname;
-  } catch {
-    return url === undefined ? '' : url.split('?')[0];
-  }
-};
-
 export function createDictationRuntime({
   app,
   server,
@@ -116,6 +112,13 @@ export function createDictationRuntime({
       responseSchema: undefined,
       variant: undefined,
     }),
+  });
+
+  const diagnostics = createDiagnostics();
+  const dials = new WeakMap<IncomingMessage, string>();
+  app.post('/api/dictation/connection-failure', express.json({ limit: '2kb' }), (req, res) => {
+    const report = dialFailure.safeParse(req.body);
+    res.status(report.success && diagnostics.failure(report.data) ? 204 : 400).end();
   });
 
   app.post('/api/dictation/tts/speak', express.json({ limit: '1mb' }), async (req, res) => {
@@ -267,7 +270,7 @@ export function createDictationRuntime({
         socketByDictationId.delete(payload.dictationId);
       }
     },
-    createSttSession: (options) => service.createSttSession(options),
+    createSttSession: (options, traceId) => service.createSttSession(options, traceId),
     correctTranscript,
   });
 
@@ -301,10 +304,14 @@ export function createDictationRuntime({
     }
   };
 
-  wsServer.on('connection', (socket) => {
+  let connection = 0;
+  wsServer.on('connection', (socket, req) => {
+    const dial = dials.get(req) ?? randomBytes(16).toString('hex');
+    const id = ++connection;
     const send = (msg: DictationWireMessage) => sendToSocket(socket, msg);
 
     send({ type: 'ready' });
+    diagnostics.connection(dial, `connection=${id} event=ready`);
 
     const heartbeatInterval = setInterval(() => {
       if (socket.readyState !== 1) {
@@ -346,7 +353,12 @@ export function createDictationRuntime({
             return;
           }
           attachDictation(message.dictationId, socket);
-          void manager.handleStart(message.dictationId, message.format, options);
+          const dictationId = message.dictationId;
+          void manager.handleStart(dictationId, message.format, options, traceId => {
+            diagnostics.start(dial, traceId);
+            dictationEvents.publish(`[Dictation] connection=${id} trace_id=${traceId} event=start correction_requested=${options.correct === true}`);
+            send({ type: 'trace', dictationId, trace_id: traceId });
+          });
           return;
         }
         case 'chunk': {
@@ -391,51 +403,61 @@ export function createDictationRuntime({
       }
     });
 
-    socket.on('close', () => {
+    socket.on('close', (code) => {
+      diagnostics.connection(dial, `connection=${id} event=close code=${Number.isInteger(code) ? code : 0}`);
       clearInterval(heartbeatInterval);
       detachSocket(socket);
     });
 
     socket.on('error', () => {
+      diagnostics.connection(dial, `connection=${id} event=socket_error`);
     });
   });
 
   const upgradeHandler = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const pathname = parseRequestPathname(req.url);
-    if (pathname !== DICTATION_WS_PATH) {
-      return;
-    }
+    let url: URL;
+    try { url = new URL(String(req.url), 'http://localhost'); } catch { return; }
+    if (url.pathname !== DICTATION_WS_PATH) return;
+    const value = url.searchParams.get('dial_id');
+    const dial = value && /^[a-f0-9]{32}$/.test(value) ? value : randomBytes(16).toString('hex');
+    dials.set(req, dial);
+    diagnostics.upgrade(dial);
 
+    const reject = (status: number, reason: string) => {
+      diagnostics.rejected(dial, status);
+      rejectWebSocketUpgrade(socket, status, reason);
+    };
     const handleUpgrade = async () => {
       try {
         if (isOpaqueOriginRequest(req)) {
-          rejectWebSocketUpgrade(socket, 403, 'Invalid origin');
+          reject(403, 'Invalid origin');
           return;
         }
         if (!needsSocketAuth(uiAuthController?.enabled, req) && !await isPasswordlessSocketOriginAllowed(req, isRequestOriginAllowed)) {
-          rejectWebSocketUpgrade(socket, 403, 'Invalid origin');
+          reject(403, 'Invalid origin');
           return;
         }
         if (needsSocketAuth(uiAuthController?.enabled, req)) {
           const sessionToken = await uiAuthController?.ensureSessionToken?.(req, null);
           if (!sessionToken) {
-            rejectWebSocketUpgrade(socket, 401, 'UI authentication required');
+            reject(401, 'UI authentication required');
             return;
           }
 
           const originAllowed = await isRequestOriginAllowed(req);
           if (!originAllowed) {
-            rejectWebSocketUpgrade(socket, 403, 'Invalid origin');
+            reject(403, 'Invalid origin');
             return;
           }
         }
 
+        diagnostics.authorized(dial);
         wsServer.handleUpgrade(req, socket, head, (ws) => {
           ws.once('close', trackRequestClientConnection(req, () => ws.terminate()));
           wsServer.emit('connection', ws, req);
         });
       } catch {
-        rejectWebSocketUpgrade(socket, 500, 'Upgrade failed');
+        reject(500, 'Upgrade failed');
       }
     };
 
@@ -444,7 +466,7 @@ export function createDictationRuntime({
 
   server.on('upgrade', upgradeHandler);
 
-  const stop = () => {
+  const stop = async () => {
     server.off('upgrade', upgradeHandler);
     for (const client of trackedClients(wsServer)) {
       try {
@@ -467,7 +489,12 @@ export function createDictationRuntime({
     }
     socketByDictationId.clear();
     manager.cleanupAll();
-    service.shutdown();
+    try {
+      service.shutdown();
+    } finally {
+      await waitForNativeReplays();
+      await diagnostics.stop();
+    }
   };
 
   return { stop };

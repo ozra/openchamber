@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 import { DictationWorkerClient, WorkerBackedTranscriptionSession } from './local/worker-client.js';
 import { OpenAICompatibleTranscriptionSession } from './openai-compatible-session.js';
-import { NativeStreamingTranscriptionSession } from './native-streaming-session.js';
+import { cleanInterruptedReplay, NativeStreamingTranscriptionSession } from './native-streaming-session.js';
 import {
   DEFAULT_LOCAL_STT_MODEL,
   DEFAULT_LOCAL_TTS_MODEL,
@@ -74,6 +74,7 @@ function hasMessage(value: unknown): value is { message?: unknown } {
 }
 
 export function createDictationService({ modelsDir }: { modelsDir: string }) {
+  void cleanInterruptedReplay();
   for (const dir of RETIRED_LOCAL_MODEL_DIRS) {
     void rm(path.join(modelsDir, dir), { recursive: true, force: true }).catch(() => undefined);
   }
@@ -135,7 +136,7 @@ export function createDictationService({ modelsDir }: { modelsDir: string }) {
     return DEFAULT_LOCAL_STT_MODEL;
   };
 
-  const createSttSession = async (options: DictationStartOptions = {}): Promise<DictationSessionResult> => {
+  const createSttSession = async (options: DictationStartOptions = {}, traceId?: string): Promise<DictationSessionResult> => {
     const provider = options.provider === 'openai-compatible' || options.provider === 'native-streaming'
       ? options.provider
       : 'local';
@@ -145,6 +146,7 @@ export function createDictationService({ modelsDir }: { modelsDir: string }) {
       const config = hasConfigFields(wireConfig) ? wireConfig : {};
       const apiKey = config.apiKey || readVoiceKey('stt');
       const session = new NativeStreamingTranscriptionSession({
+        traceId,
         baseURL: config.baseUrl,
         model: config.model,
         apiKey,

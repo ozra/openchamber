@@ -4,6 +4,11 @@ import { refreshRuntimeUrlAuthToken } from '@/lib/runtime-auth';
 import { openRuntimeWebSocket } from '@/lib/relay/runtime-socket';
 import { type RelayTunnelWebSocket } from '@/lib/relay/tunnel-client';
 import { delay } from '@/lib/timing/delay';
+import {
+    type DialPhase, type StreamPhase, readDictationDiagnostics, recordDiagnostic, startDialTrace, startStreamTrace,
+} from './dictation-diagnostics';
+
+export { readDictationDiagnostics };
 
 export interface DictationStartOptions {
     provider?: 'local' | 'openai-compatible' | 'native-streaming';
@@ -22,6 +27,7 @@ export interface DictationStartOptions {
 
 export interface DictationServerMessage {
     type: string;
+    trace_id?: string;
     dictationId?: string;
     ackSeq?: number;
     text?: string;
@@ -104,10 +110,16 @@ export class DictationClient {
     private readonly connectionListeners = new Set<ConnectionStatusListener>();
     private readonly partialListeners = new Set<PartialListener>();
     private readonly streamErrorListeners = new Set<StreamErrorListener>();
-    private readonly activeIds = new Map<string, DictationStartOptions['provider']>();
+    private attempt = 0;
+    private readonly activeIds = new Map<string, {
+        provider: DictationStartOptions['provider'];
+        stream: number;
+        trace_id?: string;
+        started: number;
+    }>();
 
     constructor(
-        private readonly openSocket: () => Promise<RelayTunnelWebSocket> = openDictationSocket,
+        private readonly openSocket: (phase: (event: DialPhase) => void, dialId: string) => Promise<RelayTunnelWebSocket> = openDictationSocket,
         private readonly reconnectPolicy: DictationReconnectPolicy = { delaysMs: RECONNECT_DELAYS_MS, budgetMs: RECONNECT_BUDGET_MS },
         private readonly idleCloseDelayMs: number = IDLE_CLOSE_DELAY_MS,
     ) {}
@@ -151,12 +163,16 @@ export class DictationClient {
         }
 
         const generation = this.reconnectGeneration;
+        const dial = startDialTrace(() => this.reconnectGeneration === generation);
+        this.attempt = dial.attempt;
+        const { phase, dialId } = dial;
         const attempt = new Promise<void>((resolve, reject) => {
             let settled = false;
             let opened: RelayTunnelWebSocket | null = null;
 
             const timeout = setTimeout(() => {
                 if (!settled) {
+                    phase('connect_timeout');
                     settled = true;
                     try {
                         opened?.close();
@@ -167,7 +183,9 @@ export class DictationClient {
                 }
             }, Math.max(250, timeoutMs));
 
-            this.openSocket().then((socket) => {
+            this.openSocket(phase, dialId).then((socket) => {
+                phase('socket_created');
+                socket.onopen = () => phase('socket_open');
                 if (settled) {
                     try {
                         socket.close();
@@ -186,6 +204,7 @@ export class DictationClient {
                         return;
                     }
                     if (!settled && message.type === 'ready') {
+                        phase('ready');
                         settled = true;
                         clearTimeout(timeout);
                         if (this.reconnectGeneration !== generation) {
@@ -207,6 +226,7 @@ export class DictationClient {
                 };
 
                 socket.onerror = () => {
+                    phase('socket_error');
                     window.setTimeout(() => {
                         if (settled) return;
                         settled = true;
@@ -216,6 +236,7 @@ export class DictationClient {
                 };
 
                 socket.onclose = (event) => {
+                    phase('close', event?.code);
                     if (!settled) {
                         settled = true;
                         clearTimeout(timeout);
@@ -227,7 +248,7 @@ export class DictationClient {
                         return;
                     }
                     this.socket = null;
-                    for (const [id, provider] of this.activeIds) {
+                    for (const [id, { provider }] of this.activeIds) {
                         if (provider !== 'native-streaming') continue;
                         this.cancelDictationStream(id);
                         this.notifyStreamError(id, createStreamError(CONNECTION_LOST, true));
@@ -241,6 +262,7 @@ export class DictationClient {
                     this.notifyConnection(false);
                 };
             }, (error: unknown) => {
+                phase('dial_failed');
                 if (settled) return;
                 settled = true;
                 clearTimeout(timeout);
@@ -251,6 +273,9 @@ export class DictationClient {
         this.connectPromise = attempt;
         try {
             await attempt;
+        } catch (error) {
+            void dial.reportFailure();
+            throw error;
         } finally {
             if (this.connectPromise === attempt) {
                 this.connectPromise = null;
@@ -354,7 +379,9 @@ export class DictationClient {
     ): Promise<{ ackSeq: number }> {
         this.markActive(dictationId, options.provider);
         try {
-            await this.ensureConnected();
+            const connecting = this.ensureConnected();
+            this.trace(dictationId, 'requested', options.correct === true);
+            await connecting;
         } catch (error) {
             this.releaseDictation(dictationId);
             throw error;
@@ -366,6 +393,7 @@ export class DictationClient {
 
         return new Promise<{ ackSeq: number }>((resolve, reject) => {
             const timeout = setTimeout(() => {
+                this.trace(dictationId, 'start_timeout');
                 this.pendingStarts.delete(dictationId);
                 this.send({ type: 'cancel', dictationId });
                 this.releaseDictation(dictationId);
@@ -398,8 +426,16 @@ export class DictationClient {
     }
 
     private markActive(dictationId: string, provider: DictationStartOptions['provider']): void {
-        this.activeIds.set(dictationId, provider);
+        const active = this.activeIds.get(dictationId);
+        if (active) active.provider = provider;
+        else this.activeIds.set(dictationId, { provider, ...startStreamTrace() });
         this.clearIdleCloseTimer();
+    }
+
+    private trace(id: string, event: StreamPhase, correction_requested?: boolean) {
+        const active = this.activeIds.get(id);
+        if (active) recordDiagnostic({ at: Date.now(), attempt: this.attempt, event, stream: active.stream, trace_id: active.trace_id,
+            elapsed_ms: Math.round(performance.now() - active.started), correction_requested });
     }
 
     sendDictationStreamChunk(dictationId: string, seq: number, audioBase64: string): boolean {
@@ -428,6 +464,7 @@ export class DictationClient {
                 needsResend: false,
             };
             pending.timeout = setTimeout(() => {
+                this.trace(dictationId, 'final_timeout');
                 this.pendingFinishes.delete(dictationId);
                 this.releaseDictation(dictationId);
                 reject(new Error('Timed out waiting for transcription'));
@@ -515,9 +552,18 @@ export class DictationClient {
         }
 
         switch (message.type) {
+            case 'trace': {
+                const active = this.activeIds.get(dictationId);
+                if (active && typeof message.trace_id === 'string' && /^[a-f0-9]{32}$/.test(message.trace_id)) {
+                    active.trace_id = message.trace_id;
+                    this.trace(dictationId, 'trace');
+                }
+                return;
+            }
             case 'ack': {
                 const pendingStart = this.pendingStarts.get(dictationId);
                 if (pendingStart) {
+                    this.trace(dictationId, 'ack');
                     this.pendingStarts.delete(dictationId);
                     pendingStart.resolve(Number.isFinite(message.ackSeq) ? message.ackSeq ?? -1 : -1);
                 }
@@ -530,12 +576,14 @@ export class DictationClient {
                 return;
             }
             case 'finish_accepted': {
+                this.trace(dictationId, 'finish_accepted');
                 const pendingFinish = this.pendingFinishes.get(dictationId);
                 if (pendingFinish && typeof message.timeoutMs === 'number') {
                     if (pendingFinish.timeout) {
                         clearTimeout(pendingFinish.timeout);
                     }
                     pendingFinish.timeout = setTimeout(() => {
+                        this.trace(dictationId, 'final_timeout');
                         this.pendingFinishes.delete(dictationId);
                         pendingFinish.reject(new Error('Timed out waiting for transcription'));
                     }, message.timeoutMs + 5000);
@@ -543,6 +591,7 @@ export class DictationClient {
                 return;
             }
             case 'final': {
+                this.trace(dictationId, 'final');
                 this.releaseDictation(dictationId);
                 const text = message.text ?? '';
                 const pendingFinish = this.pendingFinishes.get(dictationId);
@@ -561,12 +610,13 @@ export class DictationClient {
                 return;
             }
             case 'error': {
+                this.trace(dictationId, 'error');
                 const error = createStreamError(
                     message.error || 'Dictation failed',
                     message.retryable !== false,
                     message.reasonCode,
                 );
-                if (error.reasonCode !== 'stream_released' || this.activeIds.get(dictationId) === 'native-streaming') {
+                if (error.reasonCode !== 'stream_released' || this.activeIds.get(dictationId)?.provider === 'native-streaming') {
                     this.releaseDictation(dictationId);
                 }
                 const pendingStart = this.pendingStarts.get(dictationId);
@@ -589,12 +639,15 @@ export class DictationClient {
 
     private send(message: DictationClientMessage): boolean {
         if (!this.isConnected || !this.socket) {
+            if (message.type !== 'chunk') this.trace(message.dictationId, 'send_failed');
             return false;
         }
         try {
             this.socket.send(JSON.stringify(message));
+            if (message.type !== 'chunk') this.trace(message.dictationId, message.type);
             return true;
         } catch {
+            this.trace(message.dictationId, 'send_failed');
             return false;
         }
     }
@@ -716,10 +769,14 @@ export class DictationClient {
     }
 }
 
-async function openDictationSocket(): Promise<RelayTunnelWebSocket> {
-    await refreshRuntimeUrlAuthToken().catch(() => undefined);
+async function openDictationSocket(phase: (event: DialPhase) => void, dialId: string): Promise<RelayTunnelWebSocket> {
+    phase('auth');
+    await refreshRuntimeUrlAuthToken().then(() => phase('auth_done'), () => phase('auth_failed'));
     try {
-        return openRuntimeWebSocket(getRuntimeUrlResolver().websocket('/api/dictation/ws'));
+        phase('url');
+        const url = getRuntimeUrlResolver().websocket('/api/dictation/ws', { dial_id: dialId });
+        phase('url_done');
+        return openRuntimeWebSocket(url);
     } catch (error) {
         throw error instanceof Error ? error : new Error(String(error));
     }
@@ -728,6 +785,7 @@ async function openDictationSocket(): Promise<RelayTunnelWebSocket> {
 export const dictationClient = new DictationClient();
 
 if (typeof window !== 'undefined') {
+    Object.assign(window, { openChamberDictationDiagnostics: readDictationDiagnostics });
     window.addEventListener('openchamber:runtime-endpoint-changed', () => {
         dictationClient.cancelAllForRuntimeSwitch();
     });

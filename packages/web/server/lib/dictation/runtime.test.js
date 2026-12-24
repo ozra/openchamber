@@ -1,6 +1,8 @@
+import * as privateDirectory from './private-directory.js';
+import { createDiagnostics, dictationEvents } from './diagnostics.js';
 import { EventEmitter, once } from 'node:events';
 import http from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, stat, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
@@ -177,6 +179,91 @@ function connect(url) {
 
 const send = (socket, message) => socket.send(JSON.stringify(message));
 
+it.runIf(process.platform === 'linux')('rotates streams on a reused connection and cannot restore an old trace on late completion', async () => {
+  const diagnostics = createDiagnostics(modelsDir);
+  const dial = 'f'.repeat(32);
+  const traces = [1, 2, 3, 4].map(n => String(n).repeat(32));
+  diagnostics.upgrade(dial);
+  diagnostics.authorized(dial);
+  for (const trace of traces) {
+    diagnostics.start(dial, trace);
+    dictationEvents.publish(`[Dictation] trace_id=${trace} event=started`);
+  }
+  dictationEvents.publish(`[Dictation] trace_id=${traces[0]} event=final correction_applied=false`);
+  await diagnostics.stop();
+  const text = await readFile(path.join(modelsDir, 'connections.json'), 'utf8');
+  expect(JSON.parse(text).map(row => row.trace_id)).toEqual(traces.slice(1));
+  expect(text).not.toContain(traces[0]);
+  expect(text).toContain('event=started');
+});
+
+it('bounds shutdown even if diagnostics storage hangs and ignores requests once stopped', async () => {
+  vi.useFakeTimers();
+  const blocked = vi.spyOn(privateDirectory, 'replayDirectory').mockImplementation(() => new Promise(() => {}));
+  const diagnostics = createDiagnostics(modelsDir);
+  const report = { dial_id: 'a'.repeat(32), age_ms: 10, phases: [{ event: 'close', elapsed_ms: 9 }] };
+  try {
+    expect(diagnostics.failure(report)).toBe(true);
+    expect(blocked).toHaveBeenCalledOnce();
+    const stopped = diagnostics.stop();
+    expect(diagnostics.failure(report)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    await stopped;
+  } finally {
+    blocked.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it.runIf(process.platform === 'linux')('joins the HTTP report to a real upgrade and rotates private diagnostics after three attempts', async () => {
+  vi.stubEnv('OCH_DICTATION_REPLAY_DIR', modelsDir);
+  const app = express();
+  const server = http.createServer(app);
+  const runtime = createDictationRuntime({
+    app, server, express, modelsDir, service: fakeService,
+    isRequestOriginAllowed: async () => true,
+    rejectWebSocketUpgrade: socket => socket.destroy(),
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `127.0.0.1:${server.address().port}/api/dictation`;
+  const post = async (n, extra = {}) => (await fetch(`http://${base}/connection-failure`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dial_id: String(n).repeat(32), age_ms: 0, phases: [{ event: 'connect_timeout', elapsed_ms: 10002 }], ...extra }),
+  })).status;
+  const file = path.join(modelsDir, 'connections.json');
+  const read = async () => JSON.parse(await readFile(file, 'utf8'));
+  try {
+    const { socket, messages } = await connect(`ws://${base}/ws?dial_id=${'1'.repeat(32)}&ignored=private`);
+    await vi.waitFor(() => expect(messages.some(m => m.type === 'ready')).toBe(true));
+    expect(await post(1)).toBe(204);
+    expect(await post(1, { text: 'private' })).toBe(400);
+    expect(await post(1, { phases: [{ event: 'private', elapsed_ms: 1 }] })).toBe(400);
+    await vi.waitFor(async () => {
+      const rows = await read();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].events.map(e => e.event)).toEqual(['upgrade_received', 'upgrade_authorized', 'connection=1 event=ready', 'client_failure']);
+      expect(rows[0].phases[0].elapsed_ms).toBe(10002);
+      expect(JSON.stringify(rows)).not.toContain('private');
+    });
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    for (const n of [2, 3, 4]) expect(await post(n)).toBe(204);
+    expect(await post(1, { age_ms: 60000 })).toBe(204);
+    for (const n of [5, 6, 7]) {
+      const denied = new WebSocket(`ws://${base}/ws?dial_id=${String(n).repeat(32)}`, { origin: 'null' });
+      await once(denied, 'error');
+    }
+    socket.close();
+    await once(socket, 'close');
+    await runtime.stop();
+    expect((await read()).map(row => row.dial_id)).toEqual([2, 3, 4].map(n => String(n).repeat(32)));
+  } finally {
+    vi.unstubAllEnvs();
+    await runtime.stop();
+    server.close();
+  }
+});
+
 describe('dictation runtime', () => {
   let server;
   let runtime;
@@ -209,10 +296,14 @@ describe('dictation runtime', () => {
   });
 
   it('answers a repeated start of a finished dictation with the same final', async () => {
+    const logs = vi.spyOn(dictationEvents, 'publish');
+    const create = vi.spyOn(fakeService, 'createSttSession');
     const { socket, messages } = await connect(url);
     await vi.waitFor(() => expect(messages.some((m) => m.type === 'ready')).toBe(true));
 
-    send(socket, { type: 'start', dictationId: 'd1', format: FORMAT, options: { provider: 'local' } });
+    const spoof = 'a'.repeat(32);
+    send(socket, { type: 'start', dictationId: 'd1', format: FORMAT, trace_id: spoof,
+      options: { provider: 'local', traceId: spoof, language: 'private-language' } });
     await vi.waitFor(() => expect(messages.some((m) => m.type === 'ack')).toBe(true));
     send(socket, { type: 'chunk', dictationId: 'd1', seq: 0, audio: loudChunkBase64() });
     send(socket, { type: 'finish', dictationId: 'd1', finalSeq: 0 });
@@ -220,6 +311,15 @@ describe('dictation runtime', () => {
     await vi.waitFor(() => expect(messages.some((m) => m.type === 'final')).toBe(true));
     const first = messages.find((m) => m.type === 'final');
     expect(first.text).toBe('hello world');
+    const trace = messages.find(m => m.type === 'trace').trace_id;
+    expect(trace).toMatch(/^[a-f0-9]{32}$/);
+    expect(trace).not.toBe(spoof);
+    expect(create.mock.calls[0][1]).toBe(trace);
+    expect(logs).toHaveBeenCalledWith(expect.stringContaining(`trace_id=${trace} event=start correction_requested=false`));
+    expect(logs).toHaveBeenCalledWith(`[Dictation] trace_id=${trace} event=final correction_applied=false`);
+    expect(JSON.stringify(logs.mock.calls)).not.toMatch(/hello world|private-language|a{32}/);
+    logs.mockRestore();
+    create.mockRestore();
     expect(sessionCreations).toBe(1);
 
     const closed = once(socket, 'close');

@@ -80,7 +80,7 @@ Client → server: `start {dictationId, format, options}`,
 `chunk {dictationId, seq, audio}`, `finish {dictationId, finalSeq}`,
 `cancel {dictationId}`, `ping`.
 
-Server → client: `ready`, `ack {ackSeq}`, `partial {text}`,
+Server → client: `ready`, `trace {dictationId, trace_id}`, `ack {ackSeq}`, `partial {text}`,
 `finish_accepted {timeoutMs}`, `final {text}`,
 `error {error, retryable, reasonCode?}`, `pong`.
 
@@ -107,6 +107,50 @@ transcript that contains the key (`../tts/DOCUMENTATION.md`). A different
 A non-empty `prompt` goes out as the multipart `prompt` field on every
 committed segment. An empty or absent one sends no field. The local provider
 takes no prompt.
+
+### Diagnostics and private native replay
+
+The server generates a fresh 16-byte random `trace_id` (32 lowercase hex
+digits) per stream. It sends `{type:"trace", dictationId, trace_id}` to the
+client and includes `trace_id` in the native STT `start` frame. Resuming a
+stream keeps its trace. `correction_applied=true` means the final text changed.
+
+The authenticated `POST /api/dictation/connection-failure` accepts a random
+32-hex `dial_id`, elapsed attempt age and up to 16 strictly typed phase timings,
+never raw errors. Age orders delayed reports without relying on client wall time.
+Before authorization, upgrades stay in a separate three-entry memory window;
+only an authorized upgrade or authenticated report can displace a saved attempt.
+The same ID on the WebSocket query links a failure to upgrade arrival, rejection
+or readiness. It grants no access. Missing IDs on older clients are generated
+server-side. The private `connections.json` snapshot in the replay directory
+(0600, atomic replace) contains at most three attempts, including failed dials
+without audio. A new stream on a reused socket also rotates the window. Late
+provider events cannot recreate an evicted stream. The window starts fresh on
+server restart and replaces the old file on first activity. There is no HTTP
+read route or per-attempt journal output. WAV rotation is independent.
+
+Native replay is disabled unless `OCH_DICTATION_REPLAY_DIR` names an existing
+absolute, private (0700), server-owned Linux directory without symlinks.
+Use dedicated storage excluded from backups. This requires `/proc` and
+`/usr/bin/flock`. There is no replay route. On native session close, including
+disconnect or cancel, a nonempty capture replaces the oldest of three 0600
+`och-replay-{0,1,2}.wav` slots by atomic rename. Recency follows first audio
+arrival. Graceful shutdown closes live recordings and waits up to five seconds
+for queued writes to finish. `event=replay_shutdown_timeout` means the process
+may exit before publication. Clips persist until overwritten or manually removed. Disabling
+capture leaves existing files alone. A crash can lose in-memory audio;
+the next configured startup cleans up an unpublished temporary write.
+The writer pins each directory component with `O_NOFOLLOW` and holds a
+directory lock through replacement so overlapping processes serialize.
+At most three active captures, three pending captures and one in-flight write
+hold PCM, each limited to the native 180 seconds.
+
+Each WAV holds mono 16 kHz signed PCM16LE. The `ochT` chunk stores the ASCII
+trace at byte offset 44 (32 bytes), then the first audio timestamp in epoch
+microseconds (uint64 LE). Audio begins at byte 92. Read a slot's current trace
+with `dd if=och-replay-0.wav bs=1 skip=44 count=32 status=none`. Slot numbers
+in the journal refer to the time of writing. The header and samples share one
+file so a rotation cannot leave a previous recording's trace beside new audio.
 
 ### Resume after a dropped connection
 

@@ -1,6 +1,13 @@
-import { describe, expect, test } from 'vitest';
+import { dictationEvents } from './diagnostics.js';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { once } from 'node:events';
-import { WebSocketServer } from 'ws';
+import { createServer } from 'node:http';
+import express from 'express';
+import { WebSocket, WebSocketServer } from 'ws';
+import { createDictationRuntime } from './runtime.js';
 import { NativeStreamingTranscriptionSession } from './native-streaming-session.js';
 import { DictationStreamManager } from './stream-manager.js';
 
@@ -15,6 +22,146 @@ async function fixture(handle) {
 }
 
 describe('native streaming dictation', () => {
+  beforeEach(() => { vi.stubEnv('OCH_DICTATION_REPLAY_DIR', undefined); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  test.runIf(process.platform === 'linux').each([false, true])('drains interrupted native capture on runtime stop (expire deadline: %s)', async (expire) => {
+    const dir = await mkdtemp(join(tmpdir(), 'och-stop-'));
+    vi.stubEnv('OCH_DICTATION_REPLAY_DIR', dir);
+    const upstream = await fixture(socket => socket.on('message', (_, binary) => {
+      if (!binary) socket.send('{"type":"ready"}');
+    }));
+    const app = express();
+    const server = createServer(app);
+    const runtime = createDictationRuntime({
+      app, server, express, modelsDir: dir,
+      isRequestOriginAllowed: async () => true,
+      rejectWebSocketUpgrade: socket => socket.destroy(),
+      service: {
+        createSttSession: async (_, traceId) => {
+          const session = new NativeStreamingTranscriptionSession({ baseURL: upstream.baseURL, model: 'auto', traceId });
+          await session.connect();
+          return { session };
+        },
+        shutdown: () => {},
+      },
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const socket = new WebSocket(`ws://127.0.0.1:${server.address().port}/api/dictation/ws`);
+    const frames = [];
+    socket.on('message', raw => frames.push(JSON.parse(raw.toString())));
+    try {
+      await once(socket, 'open');
+      socket.send(JSON.stringify({ type: 'start', dictationId: 'live', format: 'audio/pcm;rate=16000', options: { provider: 'native-streaming' } }));
+      await vi.waitFor(() => expect(frames.some(frame => frame.type === 'ack')).toBe(true));
+      socket.send(JSON.stringify({ type: 'chunk', dictationId: 'live', seq: 0, audio: 'AQACAA==' }));
+      await vi.waitFor(() => expect(frames.some(frame => frame.ackSeq === 0)).toBe(true));
+      if (expire) {
+        const log = vi.spyOn(console, 'info');
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const stopping = runtime.stop();
+        vi.advanceTimersByTime(4999);
+        expect(log).not.toHaveBeenCalledWith('[Dictation] event=replay_shutdown_timeout');
+        vi.advanceTimersByTime(1);
+        await stopping;
+        expect(log).toHaveBeenCalledWith('[Dictation] event=replay_shutdown_timeout');
+        vi.useRealTimers();
+      }
+      await runtime.stop();
+      const wav = await readFile(join(dir, 'och-replay-0.wav'));
+      expect(wav.toString('ascii', 44, 76)).toBe(frames.find(frame => frame.type === 'trace').trace_id);
+      expect(wav.subarray(92).toString('base64')).toBe('AQACAA==');
+    } finally {
+      vi.useRealTimers();
+      socket.terminate();
+      await runtime.stop();
+      server.close();
+      upstream.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test.runIf(process.platform === 'linux')('rotates only nonempty private WAVs across restart, including interrupted and overlapping native captures', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'och-replay-'));
+    const log = vi.spyOn(dictationEvents, 'publish').mockImplementation(() => {});
+    const upstream = await fixture(socket => socket.on('message', (raw, binary) => {
+      if (binary) return;
+      if (JSON.parse(raw.toString()).type === 'start') socket.send('{"type":"ready"}');
+      else socket.send('{"type":"done","text":"sensitive"}');
+    }));
+    async function record(n, Session = NativeStreamingTranscriptionSession, finish = false) {
+      const session = new Session({ baseURL: upstream.baseURL, model: 'auto', traceId: String(n).repeat(32) });
+      try {
+        await session.connect();
+        if (n) {
+          session.appendPcm16(Buffer.from([n, 0]));
+          session.appendPcm16(Buffer.from([0, n]));
+          if (finish) {
+            const done = once(session, 'transcript');
+            session.commit();
+            await done;
+          }
+        }
+      } finally { session.close(); }
+    }
+    const slot = n => join(dir, `och-replay-${n}.wav`);
+    try {
+      await record(9);
+      vi.stubEnv('OCH_DICTATION_REPLAY_DIR', dir);
+      await record(0);
+      await record(1, NativeStreamingTranscriptionSession, true);
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('event=replay_saved slot=0')));
+      expect(await readdir(dir)).toEqual(['och-replay-0.wav']);
+      expect((await readFile(slot(0))).toString('ascii', 44, 76)).toBe('1'.repeat(32));
+      await Promise.all([record(2), record(3)]);
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('event=replay_saved slot=2')));
+      vi.resetModules();
+      const fresh = await import('./native-streaming-session.js');
+      await writeFile(join(dir, '.och-replay.tmp'), 'interrupted', { mode: 0o600 });
+      await fresh.cleanInterruptedReplay();
+      expect(await readdir(dir)).toHaveLength(3);
+      await record(4, fresh.NativeStreamingTranscriptionSession);
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`[Dictation] trace_id=${'4'.repeat(32)} event=replay_saved slot=0`));
+      expect(await readdir(dir)).toHaveLength(3);
+      const ids = [];
+      for (const index of [0, 1, 2]) {
+        const wav = await readFile(slot(index));
+        expect((await stat(slot(index))).mode & 0o777).toBe(0o600);
+        expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+        expect(wav.readUInt32LE(4)).toBe(wav.length - 8);
+        expect(wav.readUInt16LE(22)).toBe(1);
+        expect(wav.readUInt32LE(24)).toBe(16000);
+        expect(wav.readUInt16LE(34)).toBe(16);
+        const id = Number(wav.toString('ascii', 44, 45));
+        ids.push(id);
+        expect(wav.toString('ascii', 44, 76)).toBe(String(id).repeat(32));
+        expect(wav.readUInt32LE(88)).toBe(4);
+        expect([...wav.subarray(92)]).toEqual([id, 0, 0, id]);
+      }
+      expect(ids.sort()).toEqual([2, 3, 4]);
+      expect(JSON.stringify(log.mock.calls)).not.toContain('sensitive');
+      // Separate module instances have independent queues, as during restart.
+      await Promise.all([record(7), record(8, fresh.NativeStreamingTranscriptionSession)]);
+      await vi.waitFor(() => expect(log.mock.calls.filter(([line]) => line.includes('event=replay_saved'))).toHaveLength(6));
+      const after = await Promise.all([0, 1, 2].map(async n => (await readFile(slot(n))).toString('ascii', 44, 45)));
+      expect(after.sort()).toEqual(['4', '7', '8']);
+      const target = join(dir, 'untouched');
+      await writeFile(target, 'private');
+      await rm(slot(1));
+      await symlink(target, slot(1));
+      await record(5);
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`[Dictation] trace_id=${'5'.repeat(32)} event=replay_failed`));
+      expect(await readFile(target, 'utf8')).toBe('private');
+      await rm(slot(1));
+      await symlink(dir, join(dir, 'link'));
+      vi.stubEnv('OCH_DICTATION_REPLAY_DIR', join(dir, 'link'));
+      await record(6);
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`[Dictation] trace_id=${'6'.repeat(32)} event=replay_failed`));
+      expect(await readdir(dir)).not.toContain('och-replay-1.wav');
+    } finally { upstream.close(); await rm(dir, { recursive: true, force: true }); }
+  });
+
   test('replaces cumulative revisions and waits for done, including window-final previews', async () => {
     const starts = [];
     const frames = [];
@@ -42,20 +189,22 @@ describe('native streaming dictation', () => {
     const finished = new Promise((resolve) => { finish = resolve; });
     const manager = new DictationStreamManager({
       emit: (event) => { events.push(event); if (event.type === 'final') finish(); },
-      createSttSession: async () => {
-        const session = new NativeStreamingTranscriptionSession({ baseURL: upstream.baseURL, model: 'auto', apiKey: 'test-stt-key' });
+      createSttSession: async (_, traceId) => {
+        const session = new NativeStreamingTranscriptionSession({ baseURL: upstream.baseURL, model: 'auto', apiKey: 'test-stt-key', traceId });
         await session.connect();
         return { session };
       },
       segmentMinSeconds: 0.001, segmentMaxSeconds: 0.002,
     });
     try {
-      await manager.handleStart('test', 'audio/pcm;rate=16000');
+      let trace;
+      await manager.handleStart('test', 'audio/pcm;rate=16000', {}, id => { trace = id; });
       // Silence still reaches native streaming. Offline segmentation never runs.
       manager.handleChunk({ dictationId: 'test', seq: 0, audioBase64: Buffer.alloc(640).toString('base64') });
       manager.handleFinish('test', 0);
       await finished;
-      expect(starts[0]).toEqual({ type: 'start', sample_rate: 16000, channels: 1, format: 'pcm_s16le', model: 'auto', language: 'auto' });
+      expect(trace).toMatch(/^[a-f0-9]{32}$/);
+      expect(starts[0]).toEqual({ type: 'start', trace_id: trace, sample_rate: 16000, channels: 1, format: 'pcm_s16le', model: 'auto', language: 'auto' });
       expect(frames).toHaveLength(1);
       expect(events.filter((e) => e.type === 'partial').map((e) => e.payload.text)).toEqual(['one wrong', 'one two', 'one two three']);
       expect(events.filter((e) => e.type === 'final').map((e) => e.payload.text)).toEqual(['one two three']);

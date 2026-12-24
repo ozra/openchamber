@@ -1,4 +1,6 @@
+import { dictationEvents } from './diagnostics.js';
 
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
   Pcm16MonoResampler,
@@ -54,7 +56,7 @@ export type DictationStreamMessage =
 
 export interface DictationStreamManagerOptions {
   emit: (message: DictationStreamMessage) => void;
-  createSttSession: (options: DictationStartOptions) => Promise<DictationSessionResult | null | undefined>;
+  createSttSession: (options: DictationStartOptions, traceId: string) => Promise<DictationSessionResult | null | undefined>;
   correctTranscript?: (text: string, options: CorrectionOptions) => Promise<string>;
   finalTimeoutMs?: number;
   segmentMinSeconds?: number;
@@ -63,6 +65,7 @@ export interface DictationStreamManagerOptions {
 }
 
 export interface DictationStreamState {
+  traceId: string;
   dictationId: string;
   inputFormat: string;
   resumeOptions: ReturnType<typeof resumeOptionsOf>;
@@ -214,7 +217,7 @@ export class DictationStreamManager {
   declare segmentMaxSeconds: number | undefined;
   declare idleReleaseMs: number;
   declare streams: Map<string, DictationStreamState>;
-  declare starting: Map<string, { format: string; resumeOptions: ReturnType<typeof resumeOptionsOf> }>;
+  declare starting: Map<string, { traceId: string; format: string; resumeOptions: ReturnType<typeof resumeOptionsOf> }>;
 
   constructor({ emit, createSttSession, correctTranscript, finalTimeoutMs, segmentMinSeconds, segmentMaxSeconds, idleReleaseMs }: DictationStreamManagerOptions) {
     this.emit = emit;
@@ -254,31 +257,38 @@ export class DictationStreamManager {
     return true;
   }
 
-  async handleStart(dictationId: string, format: string, startOptions: DictationStartOptions = {}) {
-    if (this.resumeStream(dictationId, format, startOptions)) {
+  async handleStart(dictationId: string, format: string, startOptions: DictationStartOptions = {}, report?: (traceId: string) => void) {
+    const current = this.streams.get(dictationId);
+    if (current && this.resumeStream(dictationId, format, startOptions)) {
+      report?.(current.traceId);
       return;
     }
     const resumeOptions = resumeOptionsOf(startOptions);
     const inFlight = this.starting.get(dictationId);
     if (inFlight && inFlight.format === format && sameResumeOptions(inFlight.resumeOptions, resumeOptions)) {
+      report?.(inFlight.traceId);
       return;
     }
 
     this.cleanupStream(dictationId);
 
+    const traceId = randomBytes(16).toString('hex');
+    report?.(traceId);
     const inputRate = parsePcmRateFromFormat(format, 16000) ?? 16000;
     if (!Number.isFinite(inputRate) || inputRate <= 0) {
+      dictationEvents.publish(`[Dictation] trace_id=${traceId} event=invalid_rate`);
       this.failStream(dictationId, `Invalid dictation input rate in format: ${format}`, false);
       return;
     }
 
-    const attempt = { format, resumeOptions };
+    const attempt = { traceId, format, resumeOptions };
     this.starting.set(dictationId, attempt);
     let resolved;
     try {
-      resolved = await this.createSttSession(startOptions);
+      resolved = await this.createSttSession(startOptions, traceId);
     } catch (error) {
       if (this.starting.get(dictationId) === attempt) {
+        dictationEvents.publish(`[Dictation] trace_id=${traceId} event=start_failed`);
         this.starting.delete(dictationId);
         this.failStream(dictationId, (hasMessage(error) && error.message) || String(error), true);
       }
@@ -294,6 +304,7 @@ export class DictationStreamManager {
     }
     this.starting.delete(dictationId);
     if (!resolved || resolved.error) {
+      dictationEvents.publish(`[Dictation] trace_id=${traceId} event=start_failed`);
       this.failStream(
         dictationId,
         resolved?.error || 'Dictation STT not configured',
@@ -361,6 +372,7 @@ export class DictationStreamManager {
     });
 
     this.streams.set(dictationId, {
+      traceId,
       dictationId,
       inputFormat: format,
       resumeOptions,
@@ -400,6 +412,7 @@ export class DictationStreamManager {
       correcting: false,
     });
 
+    dictationEvents.publish(`[Dictation] trace_id=${traceId} event=started`);
     this.emitAck(dictationId, -1);
   }
 
@@ -513,6 +526,8 @@ export class DictationStreamManager {
   }
 
   failStream(dictationId: string, error: DictationSessionResult['error'], retryable: boolean, reasonCode?: string) {
+    const state = this.streams.get(dictationId);
+    if (state) dictationEvents.publish(`[Dictation] trace_id=${state.traceId} event=error retryable=${retryable}`);
     const payload: Extract<DictationStreamMessage, { type: 'error' }>['payload'] = {
       dictationId,
       error,
@@ -721,6 +736,7 @@ export class DictationStreamManager {
     }
 
     if (orderedSegmentIds.length === 0) {
+      dictationEvents.publish(`[Dictation] trace_id=${state.traceId} event=final correction_applied=false`);
       this.emit({ type: 'final', payload: { dictationId, text: '' } });
       this.cleanupStream(dictationId);
       return;
@@ -739,12 +755,14 @@ export class DictationStreamManager {
       .trim();
 
     if (!state.correction || !orderedText) {
+      dictationEvents.publish(`[Dictation] trace_id=${state.traceId} event=final correction_applied=false`);
       this.emit({ type: 'final', payload: { dictationId, text: orderedText } });
       this.cleanupStream(dictationId);
       return;
     }
 
     state.correcting = true;
+    dictationEvents.publish(`[Dictation] trace_id=${state.traceId} event=correcting`);
     if (this.correctTranscript === null) {
       throw new TypeError('this.correctTranscript is not a function');
     }
@@ -754,6 +772,7 @@ export class DictationStreamManager {
         if (this.streams.get(dictationId) !== state) {
           return;
         }
+        dictationEvents.publish(`[Dictation] trace_id=${state.traceId} event=final correction_applied=${text !== orderedText}`);
         this.emit({ type: 'final', payload: { dictationId, text } });
         this.cleanupStream(dictationId);
       });
