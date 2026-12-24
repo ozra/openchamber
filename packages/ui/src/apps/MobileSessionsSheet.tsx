@@ -217,7 +217,7 @@ export const MobileSessionsSheet: React.FC<MobileSessionsSheetProps> = ({ open, 
     openId,
   }), [close, openId]);
   const renderList = React.useCallback((props: SessionProjectListProps) => (
-    <MobileSessionList {...props} compactPhoneRows={variant === 'drawer'} />
+    <MobileSessionList {...props} variant={variant} />
   ), [variant]);
   const phoneList = React.useMemo(() => ({ searchQuery: searchShown ? searchText : '', searchScope, clearSearch: clearSearchText, onSearchStatusChange: setSearchStatus, renderList }), [clearSearchText, renderList, searchScope, searchShown, searchText]);
 

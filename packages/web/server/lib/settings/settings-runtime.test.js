@@ -1866,6 +1866,21 @@ describe('settings runtime: per-surface profile keys', () => {
     }
   });
 
+  it('keeps quick session shortcuts on mobile when the destination is cleared', async () => {
+    const { runtime, cleanup } = await createMergingRuntime();
+    try {
+      const mobile = { surface: 'mobile' };
+      const choices = { mobileQuickProjectId: 'p', mobileQuickNewVisible: false, mobileQuickDictationVisible: true };
+      await runtime.persistSettings(choices, mobile);
+      expect(await runtime.readSettingsFromDisk(mobile)).toMatchObject(choices);
+      expect(await runtime.readSettingsFromDisk({ surface: 'web' })).not.toHaveProperty('mobileQuickProjectId');
+      await runtime.persistSettings({ mobileQuickProjectId: '' }, mobile);
+      expect(await runtime.readSettingsFromDisk(mobile)).toMatchObject({ ...choices, mobileQuickProjectId: '' });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('keeps mobile grid labels off across menu style changes', async () => {
     const { runtime, cleanup } = await createMergingRuntime();
     try {

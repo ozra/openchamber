@@ -444,6 +444,18 @@ export const SETTINGS_REGISTRY = {
   enterToSend: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('enterToSend', (v) => useUIStore.getState().setEnterToSend(v)) }),
   enterToSendConfigured: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('enterToSendConfigured', (v) => useUIStore.getState().setEnterToSendConfigured(v)) }),
   mobileReturnKeySends: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('mobileReturnKeySends', (v) => useUIStore.getState().setMobileReturnKeySends(v)) }),
+  mobileQuickProjectId: field({
+    scope: 'profile', surfaces: ['mobile'], perSurface: true, defaultOnRead: true, parse: parseTrimmedString,
+    ui: uiStore('mobileQuickProjectId', (v) => useUIStore.getState().setMobileQuickProjectId(v)),
+  }),
+  mobileQuickNewVisible: field({
+    scope: 'profile', surfaces: ['mobile'], perSurface: true, defaultOnRead: true, parse: parseBoolean,
+    ui: uiStore('mobileQuickNewVisible', (v) => useUIStore.getState().setMobileQuickNewVisible(v)),
+  }),
+  mobileQuickDictationVisible: field({
+    scope: 'profile', surfaces: ['mobile'], perSurface: true, defaultOnRead: true, parse: parseBoolean,
+    ui: uiStore('mobileQuickDictationVisible', (v) => useUIStore.getState().setMobileQuickDictationVisible(v)),
+  }),
   largeTextPasteBehavior: field({ scope: 'profile', parse: parseLargeTextPasteBehavior, ui: uiStore('largeTextPasteBehavior', (v) => useUIStore.getState().setLargeTextPasteBehavior(v)) }),
   documentAttachBehavior: field({ scope: 'profile', parse: parseDocumentAttachBehavior, ui: uiStore('documentAttachBehavior', (v) => useUIStore.getState().setDocumentAttachBehavior(v)) }),
   attachmentSaveMode: field({ scope: 'profile', parse: parseAttachmentSaveMode, ui: uiStore('attachmentSaveMode', (v) => useUIStore.getState().setAttachmentSaveMode(v)) }),

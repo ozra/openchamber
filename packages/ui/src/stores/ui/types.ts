@@ -355,6 +355,9 @@ export interface UIStore {
   enterToSend: boolean;
   enterToSendConfigured: boolean;
   mobileReturnKeySends: boolean;
+  mobileQuickProjectId: string;
+  mobileQuickNewVisible: boolean;
+  mobileQuickDictationVisible: boolean;
   chatWidth: ChatWidth;
   codeBlockLineWrap: boolean;
   tableCellWrap: boolean;
@@ -656,6 +659,9 @@ export interface UIStore {
   setDocumentAttachBehavior: (value: DocumentAttachBehavior) => void;
   setEnterToSend: (value: boolean) => void;
   setMobileReturnKeySends: (value: boolean) => void;
+  setMobileQuickProjectId: (id: string) => void;
+  setMobileQuickNewVisible: (visible: boolean) => void;
+  setMobileQuickDictationVisible: (visible: boolean) => void;
   setEnterToSendConfigured: (value: boolean) => void;
   setChatWidth: (value: ChatWidth) => void;
   setCodeBlockLineWrap: (value: boolean) => void;

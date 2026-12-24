@@ -1261,6 +1261,7 @@ describe('settings registry gate', () => {
   const validValues = {
     sidebarShowArchiveButton: false,
     mobileSessionGrid: true, mobileSessionGridLabels: false,
+    mobileQuickProjectId: 'p', mobileQuickNewVisible: false, mobileQuickDictationVisible: true,
     pickProjectOnNewSession: true,
     focusProjectSearchOnNewSession: false,
     nodeAgentSlots: 4,

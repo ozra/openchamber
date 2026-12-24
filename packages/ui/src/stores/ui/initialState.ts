@@ -231,6 +231,9 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'enterToSend'
   | 'enterToSendConfigured'
   | 'mobileReturnKeySends'
+  | 'mobileQuickProjectId'
+  | 'mobileQuickNewVisible'
+  | 'mobileQuickDictationVisible'
   | 'chatWidth'
   | 'codeBlockLineWrap'
   | 'tableCellWrap'
@@ -494,6 +497,9 @@ export const createInitialUIState = (): Pick<UIStore,
   enterToSend: false,
   enterToSendConfigured: true,
   mobileReturnKeySends: false,
+  mobileQuickProjectId: '',
+  mobileQuickNewVisible: true,
+  mobileQuickDictationVisible: true,
   chatWidth: 'default',
   codeBlockLineWrap: true,
   tableCellWrap: true,

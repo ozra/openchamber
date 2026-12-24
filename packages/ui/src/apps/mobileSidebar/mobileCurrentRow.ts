@@ -30,7 +30,9 @@ const findHoldingSessionRowIndex = (rows: readonly SessionSidebarRow[], sessionI
 export const findCurrentRowIndex = (
   rows: readonly SessionSidebarRow[],
   current: { sessionId: string | null; runKey: string | null; projectId: string | null },
+  variant: 'drawer' | 'sidebar' = 'sidebar',
 ): number => {
+  if (variant === 'drawer') return 0;
   const { sessionId, runKey, projectId } = current;
   if (runKey) {
     const index = rows.findIndex((row) => row.kind === 'run' && row.run.key === runKey);

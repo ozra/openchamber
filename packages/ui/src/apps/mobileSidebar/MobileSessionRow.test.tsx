@@ -324,7 +324,14 @@ test('the row stands in for the open hidden subagent', async () => {
   expect(rowElement()?.getAttribute('data-active-session')).toBe('true');
 });
 
-test('the drawer scrolls to the deepest row above an open session that has no row of its own', () => {
+test('the drawer opens at the top even with a selected session farther down', () => {
+  const rows = [row(false, node(session('first'))), row(false, node(session('selected')))];
+  const current = { sessionId: 'selected', runKey: null, projectId: null };
+  expect(findCurrentRowIndex(rows, current, 'drawer')).toBe(0);
+  expect(findCurrentRowIndex(rows, current, 'sidebar')).toBe(1);
+});
+
+test('the tablet sidebar scrolls to the deepest row above an open session that has no row of its own', () => {
   const grandchild = node(session('ses_grandchild', 'ses_subagent'));
   const subagent = node(session('ses_subagent', 'ses_parent'), [grandchild]);
   const parent = node(session('ses_parent'), [subagent]);
@@ -342,7 +349,7 @@ test('the drawer scrolls to the deepest row above an open session that has no ro
   expect(findCurrentRowIndex([{ ...row(false, parent), key: 'parent' }, rows[2]], { sessionId: 'ses_grandchild', runKey: null, projectId: null })).toBe(0);
 });
 
-test('the drawer scrolls to the nearest listed ancestor, even when an earlier copy of a farther one holds the session', () => {
+test('the tablet sidebar scrolls to the nearest listed ancestor, even when an earlier copy of a farther one holds the session', () => {
   const grandchild = node(session('ses_grandchild', 'ses_subagent'));
   const subagent = node(session('ses_subagent', 'ses_parent'), [grandchild]);
   const parent = node(session('ses_parent'), [subagent]);
@@ -355,7 +362,7 @@ test('the drawer scrolls to the nearest listed ancestor, even when an earlier co
   expect(findCurrentRowIndex(rows.slice(0, 2), { sessionId: 'ses_grandchild', runKey: null, projectId: null })).toBe(0);
 });
 
-test('the drawer scrolls to the parent row, not the worktree header above it, for an open hidden subagent', () => {
+test('the tablet sidebar scrolls to the parent row, not the worktree header above it, for an open hidden subagent', () => {
   const subagent = subagentNode();
   const parent = parentNode([subagent]);
   const group: SessionGroup = {

@@ -4,6 +4,8 @@ import { SessionRetentionSettings } from './SessionRetentionSettings';
 import { SessionCostSettings } from './SessionCostSettings';
 import { FinishedWorktreesSettings } from './FinishedWorktreesSettings';
 import { SessionWorkSettings } from './SessionWorkSettings';
+import { MobileQuickSessionSettings } from './MobileQuickSessionSettings';
+import { useDeviceInfo } from '@/lib/device';
 import { PasskeySettings } from './PasskeySettings';
 import { AppLinkSecuritySettings } from './AppLinkSecuritySettings';
 import { DefaultsSettings, SessionContextSettings } from './DefaultsSettings';
@@ -158,9 +160,11 @@ const VisualSectionContent: React.FC = () => {
 const ChatSectionContent: React.FC = () => <ChatSettings />;
 
 const SessionsSectionContent: React.FC<{ runtimeEndpointEpoch: number }> = ({ runtimeEndpointEpoch }) => {
+    const { isMobile } = useDeviceInfo();
     return (
         <>
             <DefaultsSettings key={`defaults-${runtimeEndpointEpoch}`} />
+            {isMobile ? <MobileQuickSessionSettings key={`quick-${runtimeEndpointEpoch}`} /> : null}
             <SessionWorkSettings />
             <SessionCostSettings />
             <SessionRetentionSettings />

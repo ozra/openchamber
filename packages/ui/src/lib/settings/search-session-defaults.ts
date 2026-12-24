@@ -39,6 +39,28 @@ export const SESSION_DEFAULTS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     isAvailable: (ctx) => !ctx.isVSCode,
   },
   {
+    id: 'sessions.quick-project',
+    page: 'sessions',
+    titleKey: 'settings.quickSessions.project',
+    descriptionKey: 'settings.quickSessions.info',
+    keywords: ['quick sessions', 'mobile', 'shortcuts', 'project'],
+    isAvailable: (ctx) => ctx.isMobile,
+  },
+  {
+    id: 'sessions.quick-new',
+    page: 'sessions',
+    titleKey: 'settings.quickSessions.new',
+    keywords: ['quick sessions', 'mobile', 'shortcut', 'keyboard', 'typing'],
+    isAvailable: (ctx) => ctx.isMobile,
+  },
+  {
+    id: 'sessions.quick-dictation',
+    page: 'sessions',
+    titleKey: 'settings.quickSessions.dictation',
+    keywords: ['quick sessions', 'mobile', 'shortcut', 'dictation', 'microphone', 'voice'],
+    isAvailable: (ctx) => ctx.isMobile,
+  },
+  {
     id: 'sessions.chats-default-model',
     page: 'sessions',
     titleKey: 'settings.openchamber.defaults.field.chatsDefaultModel',

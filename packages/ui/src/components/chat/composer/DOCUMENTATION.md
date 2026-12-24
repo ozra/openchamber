@@ -730,6 +730,13 @@ first: the citation is inserted into the editor's document, which still holds
 the text from before the commit, and that document overwrites `composerText` on
 the next edit, so text set first is lost.
 
+### Why the mobile header targets a draft by ID
+
+The mobile draft form exposes `data-mobile-draft-id` so the header can expand
+the pill or focus the tablet editor during the tap. Only the main draft
+exposes the ID. The dictation shortcut checks that form for a mic and uses
+the same draft request as the app icon. It leaves the keyboard closed.
+
 ### Why the Dictate quick action waits for its draft and starts through the mic event
 
 The app icon's Dictate action (a native shortcut request, never a link) opens
@@ -2895,6 +2902,12 @@ in the mini chat window, which has no file or diff viewer. A plan comment keeps
 no opener: its label is the plan document, which may not be a file yet.
 
 ## Mobile comment mode
+
+Mobile work drafts use the same `draft:<workDraftId>` for inline comments
+as for text and attachments. File comments added before the composer mounts
+use that key too. A second draft in the same folder can then send without
+taking the first draft's comments. A folder-wide `draft` entry has no work
+draft owner, so opening a mobile work draft leaves it alone.
 
 On mobile, "Comment" on a text selection does not open a floating input. The
 selection menu (`TextSelectionMenu.tsx`) hands the quote to this column's

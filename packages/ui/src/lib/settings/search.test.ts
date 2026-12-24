@@ -29,6 +29,15 @@ const runtimeCtx = {
 };
 
 describe('settings search', () => {
+  test('quick sessions finds all three controls only on mobile', () => {
+    for (const isMobile of [true, false]) {
+      const results = buildSettingsSearchResults({ query: 'quick sessions', runtimeCtx: { ...runtimeCtx, isMobile }, t, getPageTitle: (page) => page });
+      for (const id of ['sessions.quick-project', 'sessions.quick-new', 'sessions.quick-dictation']) {
+        expect(results.find((result) => result.id === id)?.page).toBe(isMobile ? 'sessions' : undefined);
+      }
+    }
+  });
+
   test('finds the session menu and grid labels only on mobile', () => {
     for (const isMobile of [true, false]) {
       const results = buildSettingsSearchResults({ query: 'grid', runtimeCtx: { ...runtimeCtx, isMobile }, t, getPageTitle: (page) => page });

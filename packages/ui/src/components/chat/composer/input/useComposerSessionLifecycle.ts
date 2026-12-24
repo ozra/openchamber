@@ -20,7 +20,7 @@ import { type MobileControlsPanel } from '../../mobileControlsUtils';
 import { usePendingComposerText } from '../../composer/state/usePendingComposerText';
 
 type Dependencies = {
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'currentSessionId' | 'immediateBtwSubmitRef' | 'btwSessionId' | 'activeRuntimeKey' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'pendingBtwComposerRequest' | 'isBtwActive' | 'chatDraftIdentity' | 'consumePendingBtwComposerRequest' | 'newSessionDraftOpen' | 'btwDirectory'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'currentSessionId' | 'immediateBtwSubmitRef' | 'btwSessionId' | 'activeRuntimeKey' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'pendingBtwComposerRequest' | 'isBtwActive' | 'chatDraftIdentity' | 'consumePendingBtwComposerRequest' | 'newSessionDraftOpen' | 'newSessionDraft' | 'btwDirectory'>;
     draftHistory: Pick<ReturnType<typeof useComposerDraftHistory>, 'restoreDraft'>;
     column: Pick<ReturnType<typeof useComposerColumn>, 'focusColumnInput' | 'columnPinned'>;
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef'>;
@@ -87,19 +87,19 @@ export function useComposerSessionLifecycle({
     useHeldQueuedSendRestore(draftKey, mailboxTarget);
 
     const prevNewSessionDraftOpenRef = React.useRef(newSessionDraftOpen);
+    const draftId = sessionScope.newSessionDraft.draftId;
 
     React.useEffect(() => {
-        if (!prevNewSessionDraftOpenRef.current && newSessionDraftOpen && !columnPinned) {
-            requestAnimationFrame(() => {
-                if (isMobile) {
-                    composerRef.current?.focus({ preventScroll: true });
-                } else {
-                    composerRef.current?.focus();
-                }
-            });
-        }
+        const opening = !prevNewSessionDraftOpenRef.current && newSessionDraftOpen;
         prevNewSessionDraftOpenRef.current = newSessionDraftOpen;
-    }, [columnPinned, newSessionDraftOpen, isMobile, composerRef]);
+        if (!opening || columnPinned) return;
+        if (isMobile && useInputStore.getState().pendingDraftDictation?.draftId === draftId) return;
+        const frame = requestAnimationFrame(() => {
+            if (isMobile) composerRef.current?.focus({ preventScroll: true });
+            else composerRef.current?.focus();
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [columnPinned, newSessionDraftOpen, draftId, isMobile, composerRef]);
 
     const { phase: currentSessionPhase } = useSessionActivity(currentSessionId, currentSessionDirectoryForSync ?? currentDirectory ?? undefined);
 

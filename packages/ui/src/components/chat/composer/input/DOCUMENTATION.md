@@ -45,6 +45,9 @@ preferences are inputs to these owners.
 - Draft restoration precedes pending-input consumption. Deferred focus is
   replaceable and cancelled when history search opens, so an old frame cannot
   steal search focus; pinned chats focus only when already being worked in.
+- A mobile draft opening with a pending dictation request skips editor focus.
+  Check its ID before the recording effect consumes the request, or the next
+  frame will reopen the keyboard over the recording controls.
 - Input handlers read the live document even before React renders the previous
   key. IME composition bypasses autocomplete interception, including WebKit's
   keyCode 229 fallback.

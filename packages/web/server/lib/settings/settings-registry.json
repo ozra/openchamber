@@ -749,6 +749,27 @@
     "mobileReturnKeySends": {
       "scope": "profile"
     },
+    "mobileQuickProjectId": {
+      "scope": "profile",
+      "perSurface": true,
+      "surfaces": [
+        "mobile"
+      ]
+    },
+    "mobileQuickNewVisible": {
+      "scope": "profile",
+      "perSurface": true,
+      "surfaces": [
+        "mobile"
+      ]
+    },
+    "mobileQuickDictationVisible": {
+      "scope": "profile",
+      "perSurface": true,
+      "surfaces": [
+        "mobile"
+      ]
+    },
     "largeTextPasteBehavior": {
       "scope": "profile"
     },

@@ -36,7 +36,8 @@ const COMPACT_PHONE_SESSION_ROW_STYLE: React.CSSProperties & { '--oc-compact-ses
   '--oc-compact-session-row-height': `${COMPACT_PHONE_SESSION_ROW_PX}px`,
 };
 
-export const MobileSessionList: React.FC<SessionProjectListProps & { compactPhoneRows: boolean }> = ({ model, view, actions, compactPhoneRows }) => {
+export const MobileSessionList: React.FC<SessionProjectListProps & { variant: 'drawer' | 'sidebar' }> = ({ model, view, actions, variant }) => {
+  const compactPhoneRows = variant === 'drawer';
   const { t } = useI18n();
   const phone = useMobileSidebarActions();
   const childStores = useChildStoreManager();
@@ -63,10 +64,10 @@ export const MobileSessionList: React.FC<SessionProjectListProps & { compactPhon
       sessionId: useSessionUIStore.getState().currentSessionId,
       runKey: useUIStore.getState().runOverviewKey,
       projectId: model.groupProps.activeProjectId,
-    });
+    }, variant);
     if (index >= 0) setScrollRequest({ index, id: phone.openId });
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [phone.openId]);
+  }, [phone.openId, variant]);
 
   const renderRow = React.useCallback((row: SessionSidebarRow): React.ReactNode => {
     switch (row.kind) {

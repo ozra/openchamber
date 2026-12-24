@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { Icon } from '@/components/icon/Icon';
+import { Button } from '@/components/ui/button';
 import type { IconName } from '@/components/icon/icons';
 import { preloadProviderLogos } from '@/hooks/useProviderLogo';
 import { useTabletLayout } from '@/lib/device';
@@ -20,6 +21,13 @@ import { useSessionMessages } from '@/sync/sync-context';
 import { MOBILE_HEADER_BUTTON_CLASS } from '@/components/ui/mobileHeader';
 
 const TABLET_METADATA_POPOVER_WIDTH = 380;
+
+export const WorkspaceChangesDot = () => (
+  <span
+    className="absolute inset-e-1.5 top-1.5 size-2.5 rounded-full border-2 border-[var(--background)] bg-[var(--status-warning)]"
+    aria-hidden
+  />
+);
 
 const getNumericLimit = (limit: unknown, key: 'context' | 'output'): number | undefined => {
   if (!limit || typeof limit !== 'object') return undefined;
@@ -107,6 +115,8 @@ const MetadataRow: React.FC<{
 );
 
 const SessionMetadataOverlay: React.FC<{
+  onOpenWorkspace: () => void;
+  hasUncommittedChanges: boolean;
   open: boolean;
   onClose: () => void;
   anchorRef: React.RefObject<HTMLElement | null>;
@@ -116,7 +126,7 @@ const SessionMetadataOverlay: React.FC<{
   isUsageLoading: boolean;
   isUsageStale: boolean;
   timeFormatPreference: TimeFormatPreference;
-}> = ({ open, onClose, anchorRef, contextDisplay, usageGroups, usageDisplayMode, isUsageLoading, isUsageStale, timeFormatPreference }) => {
+}> = ({ open, onClose, onOpenWorkspace, hasUncommittedChanges, anchorRef, contextDisplay, usageGroups, usageDisplayMode, isUsageLoading, isUsageStale, timeFormatPreference }) => {
   const { t } = useI18n();
   const panelRef = React.useRef<HTMLDivElement>(null);
   const [shouldRender, setShouldRender] = React.useState(open);
@@ -223,6 +233,10 @@ const SessionMetadataOverlay: React.FC<{
         }}
       >
         <div className="space-y-1">
+          <Button variant="ghost" className="min-h-11 w-full justify-start whitespace-normal px-2.5 text-start" onClick={onOpenWorkspace}>
+            <Icon name="pencil-ruler-2" className="size-4" />
+            {hasUncommittedChanges ? t('mobile.header.openWorkspaceWithChangesAria') : t('mobile.header.openWorkspaceAria')}
+          </Button>
           {contextDisplay ? (
             <MetadataRow
               iconNode={<ContextProgressIcon percentage={contextDisplay.state === 'measured' ? contextDisplay.percentage : null} />}
@@ -312,12 +326,16 @@ const MobileUsageLimits: React.FC<{
 };
 
 export const MobileSessionMetadataButton = React.memo(function MobileSessionMetadataButton({
+  onOpenWorkspace,
+  hasUncommittedChanges,
   open,
   onOpenChange,
   currentSessionId,
   effectiveDirectory,
   isNewSessionDraftOpen,
 }: {
+  onOpenWorkspace: () => void;
+  hasUncommittedChanges: boolean;
   open: boolean;
   onOpenChange: (open: boolean | ((open: boolean) => boolean)) => void;
   currentSessionId: string | null;
@@ -419,9 +437,12 @@ export const MobileSessionMetadataButton = React.memo(function MobileSessionMeta
             ? contextDisplay.percentage
             : contextDisplay?.state === 'compacted' ? null : 0}
         />
+        {hasUncommittedChanges ? <WorkspaceChangesDot /> : null}
       </button>
       <GuestMachine nodeId={quotaMachine}>
         <SessionMetadataOverlay
+          onOpenWorkspace={onOpenWorkspace}
+          hasUncommittedChanges={hasUncommittedChanges}
           open={open}
           onClose={() => onOpenChange(false)}
           anchorRef={metadataTriggerRef}

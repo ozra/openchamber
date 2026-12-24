@@ -5,6 +5,7 @@ const ACCEPTED_BOOLEAN_KEYS = [
   'pickProjectOnNewSession',
   'focusProjectSearchOnNewSession',
   'mobileSessionGrid', 'mobileSessionGridLabels',
+  'mobileQuickNewVisible', 'mobileQuickDictationVisible',
   'agentControlToolEnabled', 'agentScheduleToolEnabled', 'agentMemoryToolEnabled', 'agentMemoryDreamingEnabled',
   'agentKnowledgeToolEnabled', 'agentWorkflowToolEnabled', 'agentWorkflowAutoApprove', 'agentWorkflowAutoApproveLeads', 'agentNotifyToolEnabled',
   'agentRenderToolEnabled', 'agentImageToolEnabled', 'agentSecretToolEnabled', 'agentUsageToolEnabled', 'agentTerminalToolEnabled',

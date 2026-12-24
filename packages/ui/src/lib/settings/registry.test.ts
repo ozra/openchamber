@@ -105,6 +105,35 @@ describe('settings registry', () => {
     }
   });
 
+  test('quick session visibility survives changing and clearing the mobile project', () => {
+    const initial = useUIStore.getState();
+    try {
+      const defaults = { mobileQuickProjectId: '', mobileQuickNewVisible: true, mobileQuickDictationVisible: true };
+      expect(useUIStore.getInitialState()).toMatchObject(defaults);
+      expect(parseSettingsDocument({ mobileQuickProjectId: 1, mobileQuickNewVisible: 'true', mobileQuickDictationVisible: 0 })).toEqual({});
+      for (const mobileQuickNewVisible of [true, false]) {
+        for (const mobileQuickDictationVisible of [true, false]) {
+          initial.setMobileQuickNewVisible(mobileQuickNewVisible);
+          initial.setMobileQuickDictationVisible(mobileQuickDictationVisible);
+          for (const mobileQuickProjectId of ['alpha', 'beta', '']) {
+            initial.setMobileQuickProjectId(mobileQuickProjectId);
+            const saved = readAutoSaveSnapshot();
+            const expected = { mobileQuickProjectId, mobileQuickNewVisible, mobileQuickDictationVisible };
+            expect(saved).toMatchObject(expected);
+            applySettingsToStores({}, 'read');
+            expect(useUIStore.getState()).toMatchObject(defaults);
+            const parsed = parseSettingsDocument(expected);
+            if (!parsed) throw new Error('Expected quick session settings');
+            applySettingsToStores(parsed);
+            expect(useUIStore.getState()).toMatchObject(expected);
+          }
+        }
+      }
+    } finally {
+      useUIStore.setState(initial);
+    }
+  });
+
   test('mobile menu style changes preserve labels and a fresh profile restores both defaults', () => {
     const initial = useSessionDisplayStore.getState();
     try {

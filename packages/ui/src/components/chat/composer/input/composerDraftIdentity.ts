@@ -9,6 +9,11 @@ import { getVSCodeBootstrapConfig } from '@/lib/vscodeBootstrap';
 
 export const NEW_CHAT_DRAFT_DIRECTORY = CHAT_DRAFT_PROJECT_ID;
 
+export const inlineCommentDraftSessionKey = (composerKey: string | null | undefined): string => (
+    composerKey && (getSettingsSurface() === 'mobile' || getVSCodeBootstrapConfig()?.editorDraftId)
+        ? composerKey : 'draft'
+);
+
 export const resolveWorkDraftComposerKey = (draft: NewSessionDraftState | null | undefined): string | null => {
     if (!draft?.open || !draft.workDraftId) return null;
     const keepsOwnSlot = workDraftKeepsOwnSlot(draft.workDraftId);

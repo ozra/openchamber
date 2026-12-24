@@ -13,7 +13,8 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSessionSelector } from '@/sync/sync-context';
 
 
-import { MobileSessionMetadataButton } from './MobileSessionMetadata';
+import { MobileQuickSessions } from './MobileQuickSessions';
+import { MobileSessionMetadataButton, WorkspaceChangesDot } from './MobileSessionMetadata';
 import { MobileSessionSwitcher } from './MobileSessionSwitcher';
 import { MOBILE_HEADER_BUTTON_CLASS } from '@/components/ui/mobileHeader';
 
@@ -56,16 +57,22 @@ export const MobileHeader: React.FC<{
     || globalSessionTitle
     || (currentSessionId ? t('mobile.sessions.untitled') : t('sessions.switcher.draftTitle'));
 
-  React.useEffect(() => {
+  const closeMenus = React.useCallback(() => {
     setMetadataOpen(false);
     setSwitcherOpen(false);
-  }, [currentSessionId, effectiveDirectory]);
+  }, []);
+
+  React.useEffect(closeMenus, [closeMenus, currentSessionId, effectiveDirectory]);
 
   const handleOpenSessions = React.useCallback(() => {
-    setMetadataOpen(false);
-    setSwitcherOpen(false);
+    closeMenus();
     onOpenSessions();
-  }, [onOpenSessions]);
+  }, [closeMenus, onOpenSessions]);
+
+  const openWorkspace = React.useCallback(() => {
+    closeMenus();
+    onOpenWorkspace();
+  }, [closeMenus, onOpenWorkspace]);
 
   const handleMetadataOpenChange = React.useCallback((value: boolean | ((open: boolean) => boolean)) => {
     setMetadataOpen((current) => {
@@ -90,7 +97,7 @@ export const MobileHeader: React.FC<{
         className="oc-mobile-header relative z-30 flex shrink-0 items-center gap-1 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
         style={{ paddingTop: 'var(--oc-safe-area-top, 0px)' }}
       >
-        <div className="flex h-[var(--oc-chat-header-height,56px)] w-full items-center gap-1 px-2">
+        <div className="flex h-[var(--oc-chat-header-height,56px)] w-full items-center px-1">
           <button
             type="button"
             className={MOBILE_HEADER_BUTTON_CLASS}
@@ -100,12 +107,13 @@ export const MobileHeader: React.FC<{
           >
             <Icon name="list-unordered" className="size-5" />
           </button>
+          <MobileQuickSessions onLaunch={closeMenus} />
 
           <button
             ref={titleRef}
             type="button"
             className={cn(
-              'flex min-w-0 items-center rounded-lg px-2 py-1.5 text-start transition-colors active:bg-interactive-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'flex min-w-0 items-center rounded-lg px-1 py-1.5 text-start transition-colors active:bg-interactive-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               compactTitle ? 'shrink' : 'min-h-9 flex-1',
             )}
             aria-label={t('sessions.switcher.openAria')}
@@ -128,37 +136,24 @@ export const MobileHeader: React.FC<{
 
           {compactTitle ? <div className="min-w-0 flex-1" /> : null}
 
-          {runOverviewKey ? null : (
+          {runOverviewKey ? (
+            <button type="button" className={MOBILE_HEADER_BUTTON_CLASS}
+              aria-label={hasUncommittedChanges ? t('mobile.header.openWorkspaceWithChangesAria') : t('mobile.header.openWorkspaceAria')}
+              onClick={openWorkspace}>
+              <Icon name="pencil-ruler-2" className="size-5" />
+              {hasUncommittedChanges ? <WorkspaceChangesDot /> : null}
+            </button>
+          ) : (
             <MobileSessionMetadataButton
               open={metadataOpen}
               onOpenChange={handleMetadataOpenChange}
+              onOpenWorkspace={openWorkspace}
+              hasUncommittedChanges={hasUncommittedChanges}
               currentSessionId={currentSessionId}
               effectiveDirectory={effectiveDirectory}
               isNewSessionDraftOpen={isNewSessionDraftOpen}
             />
           )}
-
-          <button
-            type="button"
-            className={MOBILE_HEADER_BUTTON_CLASS}
-            aria-label={hasUncommittedChanges
-              ? t('mobile.header.openWorkspaceWithChangesAria')
-              : t('mobile.header.openWorkspaceAria')}
-            onClick={() => {
-              setMetadataOpen(false);
-              setSwitcherOpen(false);
-              onOpenWorkspace();
-            }}
-            style={{ touchAction: 'manipulation' }}
-          >
-            <Icon name="pencil-ruler-2" className="size-5" />
-            {hasUncommittedChanges ? (
-              <span
-                className="absolute inset-e-1.5 top-1.5 size-2.5 rounded-full border-2 border-[var(--background)] bg-[var(--status-warning)]"
-                aria-hidden
-              />
-            ) : null}
-          </button>
         </div>
       </header>
       <MobileSessionSwitcher

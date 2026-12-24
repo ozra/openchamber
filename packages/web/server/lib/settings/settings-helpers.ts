@@ -126,7 +126,7 @@ type BooleanSettingsKey =
 
 type StringSettingsKey =
   | 'themeId' | 'locale' | 'lightThemeId' | 'darkThemeId' | 'splashBgLight' | 'splashFgLight' | 'splashBgDark'
-  | 'splashFgDark' | 'lastDirectory' | 'homeDirectory' | 'opencodeBinary' | 'outboundProxyUrl' | 'desktopUiPassword' | 'activeProjectId'
+  | 'splashFgDark' | 'lastDirectory' | 'homeDirectory' | 'opencodeBinary' | 'outboundProxyUrl' | 'desktopUiPassword' | 'activeProjectId' | 'mobileQuickProjectId'
   | 'uiFont' | 'monoFont' | 'customUiFont' | 'customMonoFont' | 'uiFontWeight' | 'githubClientId' | 'githubScopes'
   | 'gitlabClientId' | 'fileEditorVimMappings' | 'tunnelProvider' | 'tunnelMode' | 'lastSelectedModel'
   | 'pwaAppName' | 'pwaOrientation' | 'mobileKeyboardMode' | 'browserProvider' | 'agentMemoryDreamingModel'
@@ -539,9 +539,9 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
         result.projects = projects;
       }
     }
-    if (isString(candidate.activeProjectId) && candidate.activeProjectId.length > 0) {
-      result.activeProjectId = candidate.activeProjectId;
-    }
+    const { activeProjectId, mobileQuickProjectId } = candidate;
+    if (isString(activeProjectId) && activeProjectId.length > 0) result.activeProjectId = activeProjectId;
+    if (isString(mobileQuickProjectId)) result.mobileQuickProjectId = mobileQuickProjectId.trim();
     if (isSetMember(SIDEBAR_PROJECT_DISPLAY_MODE_VALUES, candidate.sidebarProjectDisplayMode)) {
       result.sidebarProjectDisplayMode = candidate.sidebarProjectDisplayMode;
     }

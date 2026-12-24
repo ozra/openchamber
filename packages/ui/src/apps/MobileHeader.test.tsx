@@ -39,9 +39,9 @@ describe('MobileHeader session title', () => {
     baseUrl: 'https://mobile-header.test',
     fetch: async () => { throw new Error('Header title should use the stores without a request'); },
   });
-  const render = async () => act(async () => root.render(
+  const render = async (onOpenWorkspace = () => {}) => act(async () => root.render(
     <I18nProvider><SyncRuntimeContext.Provider value={runtime}>
-      <MobileHeader onOpenSessions={() => {}} onOpenWorkspace={() => {}} />
+      <MobileHeader onOpenSessions={() => {}} onOpenWorkspace={onOpenWorkspace} />
     </SyncRuntimeContext.Provider></I18nProvider>,
   ));
   const seedLive = async (records: Session[], directory = DIR) => {
@@ -98,6 +98,38 @@ describe('MobileHeader session title', () => {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);
       else Reflect.deleteProperty(globalThis, name);
     }
+  });
+
+  test('only shows enabled shortcuts for a registered quick project', async () => {
+    useProjectsStore.setState({ projects: [{ id: 'ideas', path: DIR }] });
+    await render();
+    const buttons = () => Array.from(document.querySelectorAll('header button'), b => b.getAttribute('aria-label'));
+    const initial = buttons();
+    await act(async () => useUIStore.setState({ mobileQuickProjectId: 'ideas' }));
+    expect(buttons()).toEqual([initial[0], 'New session in workspace', 'New session with dictation in workspace', ...initial.slice(1)]);
+    await act(async () => useUIStore.setState({ mobileQuickNewVisible: false }));
+    expect(buttons()).toEqual([initial[0], 'New session with dictation in workspace', ...initial.slice(1)]);
+    await act(async () => useUIStore.setState({ mobileQuickNewVisible: true, mobileQuickDictationVisible: false }));
+    expect(buttons()).toEqual([initial[0], 'New session in workspace', ...initial.slice(1)]);
+    await act(async () => useProjectsStore.setState({ projects: [] }));
+    expect(buttons()).toEqual(initial);
+  });
+
+  test('opens Workspace through the context ring except on run overview', async () => {
+    let opens = 0;
+    await render(() => { opens++; });
+    const workspace = 'button[aria-label="Open workspace panel"]';
+    expect(document.querySelector(`header > div > ${workspace}`)).toBeNull();
+    const ring = document.querySelector<HTMLButtonElement>('header button[aria-expanded][aria-label="Open session metadata"]');
+    await act(async () => ring?.click());
+    const action = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      .find(button => button.textContent === 'Open workspace panel');
+    await act(async () => action?.click());
+    expect(opens).toBe(1);
+    expect(ring?.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
+    await act(async () => document.querySelector<HTMLButtonElement>(`header ${workspace}`)?.click());
+    expect(opens).toBe(2);
   });
 
   test('uses the selected session global title while its directory record is missing', async () => {

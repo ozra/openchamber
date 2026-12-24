@@ -47,6 +47,17 @@ Mobile defaults to List so the keyboard leaves projects visible. Web and desktop
 default to Search for immediate typing. A full read restores these defaults
 when the profile has no choice for the current surface. VS Code skips the picker.
 
+### Why quick sessions keep the project separate from visibility
+
+The mobile profile stores `mobileQuickProjectId` and two independent switches,
+`mobileQuickNewVisible` and `mobileQuickDictationVisible`. Both start on, but
+the shortcuts require an exact match in the registered projects. An empty ID
+or a missing project disables both without changing either preference. The
+picker never changes the active project or the defaults for ordinary sessions.
+A full read with no saved values restores the empty ID and both defaults.
+These fields stay out of the browser's persisted UI slice so a different
+server cannot inherit a destination from local storage.
+
 ### Why the archive button preference is per surface
 
 `sidebarShowArchiveButton` is a per-surface profile boolean, defaulting to false

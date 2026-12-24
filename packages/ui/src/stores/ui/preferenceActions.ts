@@ -75,6 +75,9 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setEnterToSend'
   | 'setEnterToSendConfigured'
   | 'setMobileReturnKeySends'
+  | 'setMobileQuickProjectId'
+  | 'setMobileQuickNewVisible'
+  | 'setMobileQuickDictationVisible'
   | 'setChatWidth'
   | 'setCodeBlockLineWrap'
   | 'setTableCellWrap'
@@ -404,6 +407,9 @@ export const createPreferenceActions: UIStoreSlice<
     set({ enterToSendConfigured: value });
   },
 
+  setMobileQuickProjectId: (mobileQuickProjectId) => set({ mobileQuickProjectId }),
+  setMobileQuickNewVisible: (mobileQuickNewVisible) => set({ mobileQuickNewVisible }),
+  setMobileQuickDictationVisible: (mobileQuickDictationVisible) => set({ mobileQuickDictationVisible }),
   setMobileReturnKeySends: (value) => {
     set({ mobileReturnKeySends: value });
   },
