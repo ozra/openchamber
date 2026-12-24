@@ -256,6 +256,7 @@ function createDisclosure(blockId: string, group: Extract<SessionNoticeLine, { m
     button.addEventListener('keydown', keyDown);
     return {
         element,
+        reveal() { if (!expanded) toggle(); },
         update(line: Extract<SessionNoticeLine, { mode: 'folded' }>, nextContext: NativeContext, path?: string) {
             context = nextContext;
             updateEdit(path);
@@ -306,6 +307,7 @@ export function createSessionNotice(blockId: string) {
     return {
         node,
         get element() { return row?.element ?? (folded?.visible ? folded.element : undefined); },
+        reveal() { folded?.reveal(); },
         update(nextPart: ToolPart, notice: SessionNotice, nextContext: NativeContext) {
             const same = part === nextPart && t === nextContext.i18n.t && context?.assistant?.repositoryUrls === nextContext.assistant?.repositoryUrls
                 && context?.assistant?.editFile === nextContext.assistant?.editFile;

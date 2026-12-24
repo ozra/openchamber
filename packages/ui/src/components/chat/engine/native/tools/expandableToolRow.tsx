@@ -112,7 +112,7 @@ function durationLabel() {
     };
 }
 
-export function createExpandableToolRow(input: ExpandableToolRowInput, context: NativeContext): NativeView<ExpandableToolRowInput> {
+export function createExpandableToolRow(input: ExpandableToolRowInput, context: NativeContext): NativeView<ExpandableToolRowInput> & { reveal(): void } {
     const element = el('div');
     const headerNode = el('div', undefined, { role: 'button', tabindex: '0' });
     const leading = el('div');
@@ -464,6 +464,7 @@ export function createExpandableToolRow(input: ExpandableToolRowInput, context: 
     refresh();
     return {
         element,
+        reveal() { if (!expanded) onToggle(); },
         update(next, nextCtx) {
             if (current.part.id !== next.part.id || current.part.messageID !== next.part.messageID) {
                 cancelMount?.();

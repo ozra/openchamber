@@ -183,6 +183,7 @@ export function createReasoningPart(messageId: string, partId: string) {
 
     return {
         node,
+        reveal() { if (!expanded()) toggle(); },
         update(nextPart: ReasoningPart, nextPhase: StreamPhase, nextContext: NativeContext) {
             if (part === nextPart && phase === nextPhase && context === nextContext) return visible;
             context = nextContext;

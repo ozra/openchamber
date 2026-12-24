@@ -21,6 +21,7 @@ import { createReasoningPart } from './reasoningPart';
 import { createSessionNotice } from './sessionNotice';
 import { TimelineNoticeView } from '../rows/timelineNotice';
 import { createPartMotions } from './partMotion';
+import { registerRailTarget } from '../../../timeline/railTarget';
 
 type PartsInput = {
     slice?: MessageSlice | null;
@@ -131,6 +132,7 @@ export function createAssistantParts(content: HTMLDivElement, end: Comment, onSh
             function island(id: string, part: Part, render: () => ReactElement) {
                 const view = place(id, () => {
                     const node = islandHost();
+                    registerRailTarget(node, part.id);
                     const handle = context.islands.mount(node, render());
                     return { node, handle, part, dispose: () => handle.dispose() };
                 });
@@ -143,6 +145,7 @@ export function createAssistantParts(content: HTMLDivElement, end: Comment, onSh
             function textPart(id: string, part: TextPart, start: number, endOffset: number | undefined) {
                 const view = place<TextView>(id, () => {
                     const node = el('div', undefined, { 'data-message-text-export-source': 'true' });
+                    registerRailTarget(node, part.id);
                     const anchor = node.ownerDocument.createComment('');
                     const text = createAssistantTextPart(anchor, onShowPopup);
                     node.append(anchor);
@@ -169,7 +172,10 @@ export function createAssistantParts(content: HTMLDivElement, end: Comment, onSh
                 });
                 view.text.update({ part, messageId, streamPhase, start: 0, end: undefined }, context);
                 const element = view.text.visibleElement;
-                if (element) answer.splice(answer.length - 1, 0, element);
+                if (element) {
+                    registerRailTarget(element, part.id);
+                    answer.splice(answer.length - 1, 0, element);
+                }
             }
 
             for (const [index, part] of input.parts.entries()) {
@@ -191,6 +197,7 @@ export function createAssistantParts(content: HTMLDivElement, end: Comment, onSh
                 if (part.type === 'reasoning') {
                     if (context.settings?.collapsibleThinkingBlocks ?? true) {
                         const view = place(`reasoning:${part.id || index}`, () => createReasoningPart(messageId, part.id));
+                        registerRailTarget(view.node, part.id, view.reveal);
                         if (!view.update(part, streamPhase, context)) {
                             answer.pop();
                             view.node.remove();
@@ -205,16 +212,19 @@ export function createAssistantParts(content: HTMLDivElement, end: Comment, onSh
                 if (notice) {
                     const view = place(`notice:${part.id}`, () => createSessionNotice(part.id));
                     view.update(part, notice, context);
-                    if (view.element) answer.splice(answer.length - 1, 0, view.element);
+                    if (view.element) {
+                        registerRailTarget(view.element, part.id, view.reveal);
+                        answer.splice(answer.length - 1, 0, view.element);
+                    }
                     continue;
                 }
                 const report = readSessionReportPart(part);
                 if (report) {
                     const view = place(`report:${part.id}`, () => {
-                        const row = new TimelineNoticeView({ message: reportEntry(report), inline: true }, context);
+                        const row = new TimelineNoticeView({ message: reportEntry(report), inlinePartId: part.id }, context);
                         return { node: row.element, row, dispose: () => row.dispose() };
                     });
-                    view.row.update({ message: reportEntry(report), inline: true }, context);
+                    view.row.update({ message: reportEntry(report), inlinePartId: part.id }, context);
                     continue;
                 }
                 if (!isToolRowShown(part)) continue;
@@ -227,6 +237,7 @@ export function createAssistantParts(content: HTMLDivElement, end: Comment, onSh
                     const props = { part, onShowPopup, animateTailText: false };
                     const view = place(`tool:${part.id}`, () => {
                         const tool = createExpandableToolRow(props, context);
+                        registerRailTarget(tool.element, part.id, tool.reveal);
                         return { node: tool.element, tool, part, context, dispose: () => tool.dispose() };
                     });
                     if (view.part !== part || view.context !== context) {
@@ -238,6 +249,7 @@ export function createAssistantParts(content: HTMLDivElement, end: Comment, onSh
                     const props = { toolName, activities: [{ id: part.id, turnId: '', messageId, partIndex: 0, part, kind: 'tool' as const }], animateTailText: false };
                     const view = place(`static:${part.id}`, () => {
                         const tool = createStaticToolRow(props, context);
+                        registerRailTarget(tool.element, part.id);
                         return { node: tool.element, tool, part, context, dispose: () => tool.dispose() };
                     });
                     if (view.part !== part || view.context !== context) {

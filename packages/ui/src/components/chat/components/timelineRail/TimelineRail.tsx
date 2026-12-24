@@ -33,8 +33,7 @@ import { observeRailSurface } from './railSurface';
 export type TimelineRailMessageTarget = {
     turnId: string | null;
     messageId: string;
-    reasoning: boolean;
-    instructionId?: string;
+    partId?: string;
 };
 
 type TimelineRailProps = {
@@ -431,16 +430,14 @@ export function TimelineRail({
     const selectSpan = React.useCallback((index: number) => {
         const target = placedRef.current[index]?.span;
         if (!target) return;
-        const instructionId = target.classKey.startsWith('instructions') ? target.partId : undefined;
-        if (target.opensTurn && target.turnId) onSelectTurn(target.turnId);
+        if (target.kind === 'user' && target.opensTurn && target.turnId) onSelectTurn(target.turnId);
         else onSelectMessage({
-            turnId: target.turnId, messageId: target.messageId, reasoning: target.kind === 'reasoning',
-            instructionId,
+            turnId: target.turnId, messageId: target.messageId, partId: target.partId,
         });
         const scroller = scrollRef.current;
         if (scroller) {
             cancelFlashRef.current?.();
-            cancelFlashRef.current = flashMessageWhenShown(scroller, target.messageId, instructionId);
+            cancelFlashRef.current = flashMessageWhenShown(scroller, target.messageId, target.partId);
         }
         cancelShow();
         setHighlightedIndex(null);

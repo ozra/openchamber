@@ -25,11 +25,12 @@ import { createExpandableToolRow } from '../tools';
 import type { OverlayHandle } from '../islandHub';
 import type { NativeContext } from '../types';
 import { createNoticeDisclosure } from './noticeDisclosure';
+import { registerRailTarget } from '../../../timeline/railTarget';
 
 const ACTION_CLASS = 'h-6 w-6 text-muted-foreground bg-transparent hover:text-foreground hover:!bg-transparent active:!bg-transparent focus-visible:!bg-transparent focus-visible:ring-2 focus-visible:ring-ring';
 const QUIET_CLASS = 'inline-flex h-6 items-center gap-1.5 whitespace-nowrap typography-meta text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground';
 
-type NoticeInput = { message: ChatMessageEntry; isFirstRow?: boolean; origin?: PromptOrigin; inline?: boolean };
+type NoticeInput = { message: ChatMessageEntry; isFirstRow?: boolean; origin?: PromptOrigin; inlinePartId?: string };
 
 export function isNoticeEntry({ info }: ChatMessageEntry): boolean {
     return isTimelineNoticeRole(info.role) || Boolean(readSessionNotice(info) || readShellCompletion(info) || isBackgroundReportEntry(info));
@@ -128,11 +129,12 @@ export class TimelineNoticeView {
         this.context = context;
         this.kind = kind;
         if (!kind) return;
+        registerRailTarget(this.element, input.inlinePartId ?? info.id, this.reveal);
         const mobile = context.notices?.mobile ?? context.device.isMobile;
         const { t } = context.i18n;
-        syncClass(this.column, input.inline ? '' : 'chat-message-column');
-        syncAttribute(this.element, 'data-folded-message-id', input.inline ? info.id : undefined);
-        syncClass(this.element, input.inline ? 'w-full' : cn('w-full', kind === 'compaction' ? 'pt-1' : 'pb-2', kind === 'shell' && input.isFirstRow && (mobile ? 'pt-2' : 'pt-4')));
+        syncClass(this.column, input.inlinePartId ? '' : 'chat-message-column');
+        syncAttribute(this.element, 'data-folded-message-id', input.inlinePartId ? info.id : undefined);
+        syncClass(this.element, input.inlinePartId ? 'w-full' : cn('w-full', kind === 'compaction' ? 'pt-1' : 'pb-2', kind === 'shell' && input.isFirstRow && (mobile ? 'pt-2' : 'pt-4')));
 
         if (input.origin) {
             const title = context.notices?.session(input.origin.sessionID)?.title?.trim() || input.origin.title;
@@ -181,6 +183,12 @@ export class TimelineNoticeView {
             syncChildren(this.column, disclosure ? [disclosure] : []);
         }
     }
+
+    private reveal = () => {
+        this.sessionNotice?.reveal();
+        this.details?.reveal();
+        this.tool?.reveal();
+    };
 
     private drawTool(input: Parameters<typeof createExpandableToolRow>[0]) {
         const context = this.context;

@@ -146,9 +146,9 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
             </React.Activity>
             {railReady && <TimelineRail key={String(mobile)} isMobile={mobile} listRef={ref} scrollRef={railScrollRef} activeTurnId="recent-user"
                 onSelectTurn={(id) => { selectedTurn = id; jumps.push(id); }}
-                onSelectMessage={({ messageId, instructionId }) => {
+                onSelectMessage={({ messageId, partId }) => {
                     jumps.push(messageId);
-                    expect(ref.current?.scrollToMessageId(messageId, { instructionId })).toBe(true);
+                    expect(ref.current?.scrollToMessageId(messageId, { rail: { partId } })).toBe(true);
                 }}
                 canLoadEarlier={false} isLoadingOlder={false} onLoadEarlier={() => {}} />}
             <ChatQuoteHighlightLayer store={quoteStore} scrollNode={scrollNode}
@@ -265,7 +265,7 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         const header = notice('baseline:quote-navigation');
         expect(header?.textContent).toContain('≈6 tokens');
         expect(header?.querySelector('[aria-expanded]')).toBeNull();
-        expect(details.querySelector('button')).toBeNull();
+        expect(details.querySelector('button[aria-label^="Edit current file"]')).toBeNull();
         edit = path => edits.push(path);
         await render();
         const action = details.querySelector<HTMLButtonElement>('button[aria-label="Edit current file: /repo/AGENTS.md"]');
@@ -274,9 +274,8 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         expect(edits).toEqual(['/repo/AGENTS.md']);
         edit = null;
         await render();
-        expect(details.querySelector('button')).toBeNull();
-        expect(summary.getAttribute('aria-expanded')).toBe('false');
-        await act(async () => summary.click());
+        expect(details.querySelector('button[aria-label^="Edit current file"]')).toBeNull();
+        expect(summary.getAttribute('aria-expanded')).toBe('true');
         for (let index = 0; index < 30 && !details.querySelector('pre'); index += 1) await flush();
         expect(summary.getAttribute('aria-expanded')).toBe('true');
         expect(details.querySelector('pre')?.textContent?.trim()).toBe('<img src="private"> test');
@@ -303,6 +302,59 @@ test('navigation reaches real virtual rows from the rail and after prepending hi
         for (let index = 0; index < 5; index += 1) await flush();
         expect(notice(afterCompaction)?.textContent).toContain('AGENTS.md');
         expect(notice('baseline:quote-navigation:compact')?.textContent).toContain('≈6 tokens');
+        const grouped = turn('grouped', 20);
+        const source = grouped[2];
+        source.parts = source.parts.map(part => part.type === 'reasoning' ? { ...part, text: 'Choosing fixtures.' } : part);
+        source.parts.push(...['README.md', 'AGENTS.md'].map((path, i) => ({
+            id: `read${i}`, callID: `read${i}`, sessionID: 'quote-navigation', messageID: source.info.id,
+            type: 'tool' as const, tool: 'read', state: { status: 'completed' as const, input: { path: `nested/${path}` },
+                output: 'Use local fixtures.', time: { start: 22, end: 23 } },
+        })));
+        source.parts.push({
+            id: 'shell1', callID: 'shell1', sessionID: 'quote-navigation', messageID: source.info.id,
+            type: 'tool', tool: 'shell', state: { status: 'completed', input: { command: 'echo fixtures' },
+                output: 'fixtures', time: { start: 22, end: 23 } },
+        });
+        grouped.splice(3, 0, {
+            info: { id: 'report1', sessionID: 'quote-navigation', role: 'synthetic', time: { created: 23 },
+                text: '<openchamber-session sessionID="ses_child" state="completed" title="Fixture report">\nReported result\n</openchamber-session>',
+                description: 'Fixture report',
+                metadata: { source: 'openchamber-session', sessionID: 'ses_child', state: 'completed', title: 'Fixture report' } },
+            parts: [],
+        });
+        messages = [...messages, ...grouped];
+        mobile = false;
+        await render();
+        for (let index = 0; index < 6; index += 1) await flush();
+        const desktop = host.querySelector<HTMLElement>('[role="listbox"]')!;
+        const readId = 'grouped-source:read:read1';
+        await act(async () => scroller.dispatchEvent(new window.Event('scroll')));
+        await flush();
+        expect(notice(readId) === null).toBe(true);
+        const select = async (label: string) => {
+            const mark = desktop.querySelector<HTMLElement>(`[aria-label*="${label}"]`);
+            if (!mark) throw new Error(`Missing rail span: ${label}`);
+            await act(async () => desktop.dispatchEvent(new window.MouseEvent('click', {
+                bubbles: true, clientX: Number.parseFloat(mark.style.insetInlineStart) + 1,
+                clientY: Number.parseFloat(mark.style.top) + 1,
+            })));
+            for (let i = 0; i < 10; i++) await flush();
+            return host.querySelector<HTMLElement>('[data-rail-flash]');
+        };
+        const flashed = await select('Read during session');
+        expect(flashed).not.toBeNull();
+        expect(flashed === notice(readId)).toBe(true);
+        expect(flashed?.querySelector('[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true');
+        expect(flashed?.querySelector('pre')?.textContent).toContain('Use local fixtures.');
+        expect((await select('openchamber-session-report'))?.textContent).toContain('Fixture report');
+        expect(host.textContent).not.toContain('nested/README.md');
+        expect((await select('read: nested/README.md'))?.textContent).toContain('README.md');
+        expect((await select('read: nested/AGENTS.md'))?.textContent).toContain('AGENTS.md');
+        expect((await select('Choosing fixtures.'))?.querySelector('[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true');
+        expect(Boolean((await select('echo fixtures'))?.querySelector('[aria-hidden="false"]'))).toBe(true);
+        expect((await select('grouped quoted text'))?.textContent).toContain('grouped quoted text');
+        messages = messages.slice(0, -grouped.length);
+        await render();
         await act(async () => useUIStore.setState({ showInstructionHistory: false }));
         expect(host.textContent).not.toContain('AGENTS.md');
         signedIn = false;

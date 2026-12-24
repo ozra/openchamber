@@ -1,5 +1,6 @@
 import React from 'react';
 import type { TimelineListHandle } from '@/hooks/useChatTimelineScroll';
+import { useLatestRef } from '@/hooks/useLatestRef';
 
 import { isReasoningRevealTarget } from '../search/reasoningReveal';
 import {
@@ -12,6 +13,7 @@ import type { MessageListHandle, RenderEntry, RenderRow } from './types';
 import type { UnreadReplyRow } from '../lib/turns/unreadReply';
 import type { useTimelineRowIndexes } from './useTimelineRowIndexes';
 import { useNavigationSettle } from './useNavigationSettle';
+import { findRailTarget, revealRailTarget } from './railTarget';
 
 export const useMessageListHandle = (
     ref: React.ForwardedRef<MessageListHandle>,
@@ -54,14 +56,21 @@ export const useMessageListHandle = (
             ?? messageIndexMap.get(anchor.messageId);
     }, [messageIndexMap, rowIndexByKey]);
 
-    const revealFoldedMessage = React.useCallback((messageId: string): boolean => {
+    const revealFoldedMessage = React.useCallback((messageId: string, partId?: string): boolean => {
         const keys = [...(foldKeysByMessageId.get(messageId) ?? [])];
         const turnId = isReasoningRevealTarget(messageId) ? turnByAssistantMessageId.get(messageId) : undefined;
         if (turnId && !keys.includes(turnId)) keys.push(turnId);
         let revealed = false;
-        for (const key of keys) revealed = expandTurnActivity(key) || revealed;
+        for (const key of keys) {
+            if (partId && (key.startsWith('group:') || key.startsWith('all:group:'))) {
+                const index = rowIndexByKey.get(key.replace(/^all:/, ''));
+                const group = index === undefined ? undefined : rows[index];
+                if (group?.kind !== 'turn-group' || !group.parts.some(part => part.id === partId)) continue;
+            }
+            revealed = expandTurnActivity(key) || revealed;
+        }
         return revealed;
-    }, [foldKeysByMessageId, expandTurnActivity, turnByAssistantMessageId]);
+    }, [foldKeysByMessageId, expandTurnActivity, turnByAssistantMessageId, rowIndexByKey, rows]);
 
     const findMessageElement = React.useCallback((messageId: string): HTMLElement | null => {
         const container = resolveScrollContainer();
@@ -100,6 +109,10 @@ export const useMessageListHandle = (
     }, [listRef, rows.length]);
 
     const { cancelNavigationRef, settleNavigationTarget } = useNavigationSettle(sessionKey, resolveScrollContainer);
+    const railNavigation = useLatestRef(React.useMemo(
+        () => ({ indexes, revealFoldedMessage, scrollHistoryIndexIntoView }),
+        [indexes, revealFoldedMessage, scrollHistoryIndexIntoView],
+    ));
 
     const scrollMessageElementIntoView = React.useCallback((messageId: string, behavior: ScrollBehavior = 'auto') => {
         const container = resolveScrollContainer();
@@ -179,7 +192,7 @@ export const useMessageListHandle = (
                 return true;
             },
 
-            scrollToMessageId: (messageId: string, options?: { behavior?: ScrollBehavior; instructionId?: string }) => {
+            scrollToMessageId: (messageId, options) => {
                 cancelNavigationRef.current?.();
                 const behavior = options?.behavior ?? 'auto';
                 const index = messageIndexMap.get(messageId);
@@ -187,14 +200,44 @@ export const useMessageListHandle = (
                     return false;
                 }
 
-                revealFoldedMessage(messageId);
+                revealFoldedMessage(messageId, options?.rail?.partId);
+                if (options?.rail) {
+                    const container = resolveScrollContainer();
+                    if (!container) return false;
+                    const { partId } = options.rail;
+                    let previous = railNavigation.current;
+                    let revealed: HTMLElement | null = null;
+                    let jumped: number | undefined;
+                    const locate = () => {
+                        const current = railNavigation.current;
+                        if (revealed && container.contains(revealed) && current === previous) return revealed;
+                        const changed = current !== previous;
+                        if (changed) {
+                            previous = current;
+                            current.revealFoldedMessage(messageId, partId);
+                        }
+                        const element = findRailTarget(container, messageId, partId);
+                        if (element && element !== revealed) {
+                            revealed = element;
+                            revealRailTarget(element);
+                        }
+                        if (!element && (changed || jumped === undefined)) {
+                            const next = (partId === undefined ? undefined : current.indexes.partRowIndex(messageId, partId))
+                                ?? current.indexes.messageIndexMap.get(messageId);
+                            if (next !== undefined && jumped !== next) {
+                                jumped = next;
+                                current.scrollHistoryIndexIntoView(next);
+                            }
+                        }
+                        return element;
+                    };
+                    settleNavigationTarget(locate, 50);
+                    return true;
+                }
                 const didScroll = scrollMessageElementIntoView(messageId, behavior)
                     || scrollHistoryIndexIntoView(index);
                 if (didScroll && behavior !== 'smooth') {
-                    const target = options?.instructionId;
-                    settleNavigationTarget(() => target
-                        ? resolveScrollContainer()?.querySelector<HTMLElement>(`[data-instruction-id="${CSS.escape(target)}"], [data-reasoning-block-id="${CSS.escape(target)}"]`) ?? null
-                        : findMessageElement(messageId), 50);
+                    settleNavigationTarget(() => findMessageElement(messageId), 50);
                 }
                 return didScroll;
             },
@@ -270,5 +313,5 @@ export const useMessageListHandle = (
         return () => {
             if (objectRef.current === handle) objectRef.current = null;
         };
-    }, [alignViewportAnchor, cancelNavigationRef, findAnchorElement, findMessageElement, listRef, messageIndexMap, resolveScrollContainer, revealFoldedMessage, rowIndexByKey, scrollHistoryIndexIntoView, scrollMessageElementIntoView, settleNavigationTarget, timelineListeners, turnIndexMap, unreadReply, ref]);
+    }, [alignViewportAnchor, cancelNavigationRef, findAnchorElement, findMessageElement, listRef, messageIndexMap, railNavigation, resolveScrollContainer, revealFoldedMessage, rowIndexByKey, scrollHistoryIndexIntoView, scrollMessageElementIntoView, settleNavigationTarget, timelineListeners, turnIndexMap, unreadReply, ref]);
 };

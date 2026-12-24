@@ -313,11 +313,17 @@
    the bubble for a user message, which sits narrower at the side. The
    attribute is set and removed by useChatTimelineScroll; only opacity
    animates. */
+[data-rail-flash] {
+  position: relative;
+  isolation: isolate;
+}
+
 [data-message-link-target] > .chat-message-column,
 [data-message-link-target] [data-user-message-bubble] {
   isolation: isolate;
 }
 
+[data-rail-flash]::before,
 [data-message-link-target]:not(:has([data-user-message-bubble])) > .chat-message-column::before,
 [data-message-link-target] [data-user-message-bubble]::before {
   content: '';
@@ -329,6 +335,7 @@
   animation: oc-message-link-target 1.2s ease-out;
 }
 
+[data-rail-flash]::before,
 [data-message-link-target]:not(:has([data-user-message-bubble])) > .chat-message-column::before {
   inset: -0.5rem 0;
   border-radius: calc(0.75rem * var(--oc-corners, 1));
@@ -356,6 +363,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  [data-rail-flash]::before,
   [data-message-link-target]:not(:has([data-user-message-bubble])) > .chat-message-column::before,
   [data-message-link-target] [data-user-message-bubble]::before {
     animation: none;

@@ -114,6 +114,17 @@ export const useTimelineRowIndexes = (rows: RenderRow[], allEntries: RenderEntry
             });
         }
         return {
+            partRowIndex(messageId: string, partId: string) {
+                const steps = stepRows.get(messageId);
+                if (!steps?.length) return;
+                const row = rows[steps[0].index];
+                if (row.kind !== 'turn-message') return;
+                const parts = row.entry.turn.assistantMessages.find(message => message.info.id === messageId)?.parts;
+                if (!parts) return;
+                const position = parts.findIndex(part => part.id === partId);
+                if (position < 0) return;
+                return steps.find(step => sliceHolds(parts, step.slice, position))?.index;
+            },
             messageIndexMap: messageIndexes,
             turnIndexMap: turnIndexes,
             rowIndexByKey: rowIndexes,

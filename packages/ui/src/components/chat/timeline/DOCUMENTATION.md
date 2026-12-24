@@ -35,6 +35,10 @@ This module owns the transcript's projection glue, live-tail subscriptions and t
 
 ## Decisions
 
+### Why rail selection resolves the part again after expansion
+
+Opening Activity can expose a closed group. Opening that group can move the selected part into another virtual row. During navigation the list checks the committed folds and slice index again, scoped to the selected message. Mounted native rows supply their own reveal action because ordinary clicks can open files or other sessions. Scrolling and viewport restoration never request a rail reveal.
+
 ### Why navigation settles across frames and not in one scroll
 
 Unmounted rows start at estimated offsets, and mounted targets can move when neighbours finish measuring. Navigation re-aligns until layout stabilizes within its frame limit and yields immediately to user input or a navigation-release event; scrolling an unmounted index is unanimated because a smooth scroll would finish at a stale estimate.

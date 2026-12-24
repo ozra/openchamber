@@ -124,6 +124,7 @@ export function createNoticeDisclosure(blockId: string) {
 
     return {
         element,
+        reveal() { if (!expanded()) toggle(); },
         update(input: Presentation, nextContext: NativeContext) {
             const changedText = current?.text !== input.text || current?.streaming !== input.streaming;
             current = input;

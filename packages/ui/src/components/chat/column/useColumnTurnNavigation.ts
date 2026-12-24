@@ -63,12 +63,11 @@ export const useColumnTurnNavigation = ({
     const handlePromptNavigatorSelect = React.useCallback((turnId: string) => {
         void navigation.scrollToTurnId(turnId, { behavior: 'auto' });
     }, [navigation]);
-    const handleTimelineRailSelectMessage = React.useCallback(({ turnId, messageId, reasoning, instructionId }: TimelineRailMessageTarget) => {
-        requestReasoningReveal(reasoning ? messageId : null);
+    const handleTimelineRailSelectMessage = React.useCallback(({ turnId, messageId, partId }: TimelineRailMessageTarget) => {
+        requestReasoningReveal(null);
         const list = messageListRef.current;
-        list?.revealFoldedMessage?.(messageId);
         onManualNavigation();
-        if (list?.scrollToMessageId(messageId, { behavior: 'auto', instructionId })) return;
+        if (list?.scrollToMessageId(messageId, { rail: { partId } })) return;
         if (turnId) void navigation.scrollToTurnId(turnId, { behavior: 'auto' });
         else void navigation.scrollToMessageId(messageId, { behavior: 'auto' });
     }, [messageListRef, navigation, onManualNavigation]);

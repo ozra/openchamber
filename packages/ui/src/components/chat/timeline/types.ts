@@ -33,7 +33,7 @@ export type TimelineScrollContainerProps = {
 
 export interface MessageListHandle {
     scrollToTurnId: (turnId: string, options?: { behavior?: ScrollBehavior }) => boolean;
-    scrollToMessageId: (messageId: string, options?: { behavior?: ScrollBehavior; instructionId?: string }) => boolean;
+    scrollToMessageId: (messageId: string, options?: { behavior?: ScrollBehavior; rail?: { partId?: string } }) => boolean;
     captureViewportAnchor: () => MessageViewportAnchor | null;
     restoreViewportAnchor: (anchor: MessageViewportAnchor) => boolean;
     alignViewportAnchor: (anchor: MessageViewportAnchor) => ViewportAnchorAlignment;
