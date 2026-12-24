@@ -88,6 +88,7 @@ Electron owns native windows, privileged IPC, desktop host credentials, browser-
 
 ### Shutdown, updates, and SSH
 
+- Fork builds use the web package's build commit and comparison for `desktop_check_for_updates`. A newer commit never creates a pending installer. Main skips feed setup, rejects downloads and reports release channels and automatic updates as unsupported. The server owns browser checks even when the desktop window is closed.
 - Every exit path flushes renderer caches, session cookies, and Chromium storage before `app.exit()`, which skips unload handlers. Signals use the same backend teardown as confirmed quit so managed children are not orphaned.
 - A main window that used to hide on Close releases its renderer after a bounded storage flush. The app and server stay available to activation and notifications. A direct remote runtime keeps a native notification stream across window recreation. A private-relay window hides on Close so its renderer can keep the tunnel connected. Mini chats retain their own close lifecycle, and detached context windows close with their owner.
 - The tray and Dock keep their latest renderer snapshot while no main window is present. Native notifications continue independently. The snapshot refreshes when the main window returns.

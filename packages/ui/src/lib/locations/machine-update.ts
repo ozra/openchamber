@@ -13,7 +13,7 @@ const MACHINE_UPDATE_CAPABILITY = 'node.update.v1';
 const CHECK_MAX_AGE_MS = 30 * 60_000;
 const FAILED_CHECK_RETRY_MS = 5 * 60_000;
 
-export type MachineUpdateBlock = 'on-machine' | 'opencode-version' | 'enterprise';
+export type MachineUpdateBlock = 'on-machine' | 'opencode-version' | 'enterprise' | 'fork';
 
 export type MachineUpdateCheck =
   | { kind: 'available'; current: string; latest: string }
@@ -83,6 +83,10 @@ const setRun = (machineId: string, run: MachineUpdateRun | null) => useMachineUp
 
 const checkOf = (info: UpdateInfo): MachineUpdateCheck => {
   const current = info.currentVersion;
+  if (info.forkUpdate?.status === 'unknown') return { kind: 'failed' };
+  if (info.forkUpdate?.status === 'behind') {
+    return { kind: 'blocked', block: 'fork', current, latest: info.forkUpdate.latest, requiredOpenCode: null };
+  }
   if (!info.available || !info.version) return { kind: 'current', current };
   if (info.installBlocked === 'opencode-version') {
     return { kind: 'blocked', block: 'opencode-version', current, latest: info.version, requiredOpenCode: info.requiredOpenCodeVersion ?? null };
@@ -93,7 +97,8 @@ const checkOf = (info: UpdateInfo): MachineUpdateCheck => {
 
 const refusal = z.object({ code: z.literal('enterprise_mode') });
 const checkAnswer = z.object({
-  available: z.boolean().optional(),
+  available: z.boolean(),
+  forkUpdate: z.unknown().optional(),
   error: z.string().optional(),
   version: z.string().optional(),
   currentVersion: z.string().optional(),
@@ -126,6 +131,7 @@ export const checkMachineUpdate = (machineId: string, { force = false } = {}): P
   if (pending) return pending;
   const isCurrentRuntime = captureRuntimeInstance();
   const run = readCheck(machineId)
+    .catch((): MachineUpdateCheck => ({ kind: 'failed' }))
     .then((result) => { if (isCurrentRuntime()) setCheck(machineId, result); })
     .finally(() => checksInFlight.delete(key));
   checksInFlight.set(key, run);
@@ -138,6 +144,7 @@ export const startMachineUpdate = async (machineId: string): Promise<MachineUpda
   const machineFetch = machineUpdateFetch(machineId);
   const fetchUpdate: typeof runtimeFetch = (input, init) => (signal.aborted ? Promise.reject(signal.reason) : machineFetch(input, init));
   const known = useMachineUpdateStore.getState().checks[machineId]?.result;
+  if (known?.kind === 'blocked' && known.block === 'fork') return { kind: 'cancelled' };
   const previousVersion = known && known.kind !== 'failed' && known.current ? known.current : undefined;
   let machine: Machine | null = null;
   const fail = (run: Extract<MachineUpdateRun, { phase: 'failed' }>): MachineUpdateOutcome => {

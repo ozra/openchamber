@@ -14,6 +14,7 @@ These scripts own desktop asset staging, Electron bundling and native-module rep
   behind `.js` specifiers; packaged builds continue to read emitted JavaScript.
 
 - The web package contributes `build/server` and `build/bin` to the archive.
+  `build/server/fork-commit.txt` identifies the same build to main and the server service.
   Its original source trees stay out. Server source maps remain packaged while
   maps from other dependencies are stripped. The ASAR desktop build compacts emitted
   server JavaScript and chains its source maps without changing module paths.

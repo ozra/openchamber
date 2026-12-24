@@ -116,7 +116,6 @@ import { relaunchAfterExit } from './linux-relaunch.mjs';
 import { installLinuxPackage } from './linux-package-install.mjs';
 import { checkForDesktopUpdate, markDesktopUpdateDownloaded } from './updater-check.mjs';
 import { createSystemShutdownTracker, downloadDesktopUpdateWithProgress, handleDesktopUpdatePreferenceCommand, isAutoUpdateSupported, readAutoUpdateEnabled, startBackgroundDesktopUpdateDownload, tryInstallUpdateOnQuit } from './auto-update.mjs';
-import { resolveUpdaterChannel } from './updater-channel.mjs';
 import { convertShortcutComboToAccelerator, MINI_CHAT_GLOBAL_SHORTCUT_SETTING_KEY, normalizeStoredShortcutCombo, selectMiniChatGlobalShortcutAction } from './mini-chat-global-shortcut.mjs';
 import {
   computeQuakeBounds,
@@ -137,15 +136,11 @@ import { createCopyMenuAction } from './menu-copy-action.mjs';
 import { createFileDownloadSink } from './file-download-sink.mjs';
 import { replaceFileWithRetry } from './windows-file-replace.mjs';
 import {
-  CANARY_MIRROR_UPDATER_FEED,
-  CANARY_UPDATER_FEED,
-  PRODUCTION_UPDATER_FEED,
-  STABLE_MIRROR_UPDATER_FEED,
   isCanaryVersion,
   isUpdateChannel,
   normalizeUpdateChannel,
   pickUpdaterSource,
-  resolveUpdaterFeed,
+  resolveUpdaterFeedConfig,
 } from './updater-feed.mjs';
 import {
   buildLinuxInstalledApps,
@@ -178,6 +173,7 @@ import { attachRendererRecovery, takeSafeStart } from './renderer-recovery.mjs';
 import { initializeMainProcessLog } from './main-process-log.mjs';
 import { openWindowsFolder } from '@openchamber/web/server/lib/fs/windows-shell-open.js';
 import { fetchUpdateNotes } from '@openchamber/web/server/lib/changelog/update-notes.js';
+import { checkForkUpdate, isForkBuild } from '@openchamber/web/server/lib/self-update/fork-update.js';
 import { compareVersions } from '@openchamber/web/server/lib/version-order.js';
 import { applyConnectAttemptTimeout } from '@openchamber/web/server/lib/network-defaults.js';
 import { isNetworkAccessBlocked } from '@openchamber/web/server/lib/enterprise-mode.js';
@@ -2959,7 +2955,7 @@ const UPDATER_E2E_BUILD = typeof __OPENCHAMBER_UPDATER_E2E_BUILD__ !== 'undefine
   && __OPENCHAMBER_UPDATER_E2E_BUILD__ === true;
 
 const readUpdateChannel = () => normalizeUpdateChannel(readSettingsRoot().desktopUpdateChannel, APP_VERSION);
-const isDesktopAutoUpdateEnabled = () => readAutoUpdateEnabled(readSettingsRoot);
+const isDesktopAutoUpdateEnabled = () => !isForkBuild && readAutoUpdateEnabled(readSettingsRoot);
 const maybeDownloadUpdateInBackground = () => {
   void startBackgroundDesktopUpdateDownload({
     app, autoUpdater, state, log, readAutoUpdateEnabled: isDesktopAutoUpdateEnabled, isLinuxPackageInstall,
@@ -2972,10 +2968,7 @@ const applyUpdaterChannel = (channel, source = pickUpdaterSource({ mirrorFailedA
     state.pendingUpdate = null;
     void idleUpdateController.noteRelease(null);
   }
-  const feed = resolveUpdaterFeed({ testBuild: UPDATER_E2E_BUILD, channel, source });
-  const updaterChannel = [PRODUCTION_UPDATER_FEED, CANARY_UPDATER_FEED, STABLE_MIRROR_UPDATER_FEED, CANARY_MIRROR_UPDATER_FEED].includes(feed)
-    ? resolveUpdaterChannel({ platform: process.platform, architecture: process.arch })
-    : null;
+  const { feed, updaterChannel } = resolveUpdaterFeedConfig({ testBuild: UPDATER_E2E_BUILD, channel, source });
   if (updaterChannel) {
     autoUpdater.channel = updaterChannel;
   }
@@ -2994,7 +2987,7 @@ const applyUpdaterChannel = (channel, source = pickUpdaterSource({ mirrorFailedA
 };
 
 const setupAutoUpdater = () => {
-  if (!app.isPackaged) return;
+  if (isForkBuild || !app.isPackaged) return;
   enableMacosDirectContentsUpdates({ app, systemPreferences });
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
@@ -4221,6 +4214,9 @@ const handleInvoke = async (browserWindow, command, args = {}, senderWebContents
     case 'desktop_set_update_channel':
     case 'desktop_get_auto_update':
     case 'desktop_set_auto_update':
+      if (isForkBuild) {
+        return command.endsWith('_auto_update') ? { enabled: false, supported: false } : null;
+      }
       return handleDesktopUpdatePreferenceCommand({
         command, args, readUpdateChannel, isUpdateChannel, readAutoUpdateEnabled: isDesktopAutoUpdateEnabled,
         isSupported: () => isAutoUpdateSupported({ app, isLinuxPackageInstall }),
@@ -4228,6 +4224,7 @@ const handleInvoke = async (browserWindow, command, args = {}, senderWebContents
       });
 
     case 'desktop_check_for_updates': {
+      if (isForkBuild) return checkForkUpdate();
       assertUpdaterCapability({ packaged: app.isPackaged });
       if (state.updateCheck && readUpdateChannel() !== state.updaterChannel) {
         await state.updateCheck.catch(() => null);
@@ -4283,6 +4280,7 @@ const handleInvoke = async (browserWindow, command, args = {}, senderWebContents
     }
 
     case 'desktop_download_and_install_update':
+      if (isForkBuild) throw new Error('Source builds require a manual rebuild.');
       return downloadDesktopUpdateWithProgress({
         app, autoUpdater, state, assertUpdaterCapability, setTaskbarProgress, emitToAllWindows, mapUpdaterProgressEvent,
       });

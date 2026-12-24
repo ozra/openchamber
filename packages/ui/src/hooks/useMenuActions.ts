@@ -126,22 +126,25 @@ export const useMenuActions = (
 
     void checkForUpdates()
       .then(() => {
-        const { available, error } = useUpdateStore.getState();
+        const { available, error, info } = useUpdateStore.getState();
         if (error) {
-          toast.error('Failed to check for updates', {
+          toast.error(t('sessions.sidebar.updateCheck.errorTitle'), {
             description: error,
           });
           return;
         }
 
-        if (!available) {
-          toast.success('You are on the latest version');
+        if (info?.forkUpdate && available) {
+          useUIStore.getState().setSettingsPage('about');
+          setSettingsDialogOpen(true);
+        } else if (info && !available) {
+          toast.success(t('sessions.sidebar.updateCheck.latestVersion'));
         }
       })
       .finally(() => {
         checkUpdatesInFlightRef.current = false;
       });
-  }, [checkForUpdates]);
+  }, [checkForUpdates, setSettingsDialogOpen, t]);
 
   const handleChangeWorkspace = React.useCallback(() => {
     sessionEvents.requestDirectoryDialog();

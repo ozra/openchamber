@@ -9,6 +9,7 @@ import { getWebPackagePaths } from './web-package-paths.js';
 import { fetchUpdateNotes } from './changelog/update-notes.js';
 import { compareVersions } from './version-order.js';
 import { isUsageReportingAllowed } from './usage-reporting.js';
+import { forkBuild } from './self-update/running-build.js';
 import { getCommandOutput, getSpawnSyncBaseOptions, spawnPackageManagerProbe } from './package-manager-probe.js';
 import { resolveNpmRegistryRequest } from './npm/npm-registry-config.js';
 import { parseJsonFileText, type JsonObject, type JsonValue } from './shared/json-values.js';
@@ -777,8 +778,11 @@ async function checkChannelForUpdates(channel: string, currentVersion: VersionVa
 
 export async function checkForUpdates(options: UpdateCheckOptions = {}): Promise<UpdateCheckResult> {
   const currentVersion = options.currentVersion || getCurrentVersion();
-  const pm = detectPackageManager();
   const appType = normalizeAppType(options.appType);
+  if (forkBuild && appType === 'web') {
+    return { available: false, currentVersion, error: 'Pull the latest changes and rebuild OpenChamber.' };
+  }
+  const pm = detectPackageManager();
   const platform = normalizePlatform(options.platform);
 
   if (appType === 'web' && currentVersion !== 'unknown') {
@@ -831,11 +835,7 @@ export async function checkForUpdates(options: UpdateCheckOptions = {}): Promise
   const latestVersion = await getLatestVersion();
 
   if (!latestVersion || currentVersion === 'unknown') {
-    return {
-      available: false,
-      currentVersion,
-      error: 'Unable to determine versions',
-    };
+    return { available: false, currentVersion, error: 'Unable to determine versions' };
   }
 
   const available = compareVersions(latestVersion, currentVersion) > 0;

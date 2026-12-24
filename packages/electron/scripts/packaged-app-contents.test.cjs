@@ -22,6 +22,7 @@ const completeApp = (target = { platform: process.platform, arch: process.arch }
   `${web}/package.json`,
   `${web}/build/server/index.js`,
   `${web}/build/server/index.js.map`,
+  `${web}/build/server/fork-commit.txt`,
   `${web}/build/bin/cli.js`,
 ].map((filePath) => ({ path: filePath, unpacked: false }))
   .concat(helpers.map((filePath) => ({ path: filePath, unpacked: true })))
@@ -105,6 +106,7 @@ test('packaging keeps only the target Windows decoder and no decoders on macOS o
       for (const [file, included] of [
         [`${web}/build/server/index.js`, true],
         [`${web}/build/server/index.js.map`, true],
+        [`${web}/build/server/fork-commit.txt`, true],
         [`${web}/build/server/index.d.ts`, false],
         [`${web}/server/index.js`, false],
         [`${web}/bin/cli.js`, false],
@@ -135,12 +137,14 @@ test('files copied from outside the allowlist are rejected', () => {
   assert.deepEqual(findPackagedAppContentProblems(files), ['2 unexpected files outside node_modules (main.mjs, .cache/opencode-server/serve.mjs)']);
 });
 
-test('a missing server entry or a packed git helper is reported', () => {
+test('missing server entry, missing build commit and packed git helper are reported', () => {
   const files = completeApp()
     .filter((file) => file.path !== `${web}/build/server/index.js`)
+    .filter((file) => file.path !== `${web}/build/server/fork-commit.txt`)
     .map((file) => (file.path === helpers[0] ? { ...file, unpacked: false } : file));
   assert.deepEqual(findPackagedAppContentProblems(files), [
     `${web}/build/server/index.js is missing`,
+    `${web}/build/server/fork-commit.txt is missing`,
     `${helpers[0]} must be unpacked from the asar`,
   ]);
 });

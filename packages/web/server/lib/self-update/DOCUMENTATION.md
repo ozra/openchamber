@@ -6,6 +6,13 @@ This module owns OpenChamber's own update routes: the update check, release note
 
 ## Invariants
 
+- Fork builds only notify. The web and Electron checks share `checkForkUpdate()`.
+  It returns `null` for upstream builds. On a fork, `currentVersion` and `version`
+  both hold the package version. `forkUpdate` carries `current`, `latest`, `url`
+  and `status`, plus optional `installedVersion` and `latestVersion` labels.
+  Only `behind` sets `available`. The install route returns 409
+  `FORK_BUILD` and the CLI update check stops before shutting down a server.
+
 - A failed install never leaves the server stopped. The install-and-restart
   scripts (POSIX and Windows) run the restart command after the install
   whatever its result, so a failure brings back the version still installed.
@@ -139,6 +146,41 @@ proof of a restart and does not count.
       in use" and the update ended with no server.
   - `GET /api/openchamber/models-metadata`
   - `GET /api/zen/models`
+
+### Why compare public history locally
+
+A checkout may contain private commits. A build can send its revision to
+GitHub once it matches `origin/main` for the verified `ozra/openchamber`
+origin at build time, appears in the public history of `main`, or matches
+the commit of a public lightweight `orc` publication tag.
+It checks the public tip and, when different, compares the two commits for
+ancestry regardless of how many commits a merge added. Other builds look
+for their revision locally in the latest 20 public commits. If the first
+check happens after a large merge, an exact public tag match lets the
+checker compare ancestry even outside that window. A missing match,
+divergence, failed request or unreadable revision means `unknown`.
+
+The compiled server and Electron read the server build stamp. A source
+server reads the Vite stamp in `dist`. For an unpublished commit Vite stores
+a SHA-256 digest of the commit ID. The server hashes public IDs locally
+and reports `unknown` until one matches. It remembers the verified ID for
+the life of the process so later checks can compare across large merges.
+Without a Vite stamp, development uses the checkout revision at startup.
+Pulling while running keeps the revision the process started with.
+
+### Why publication numbers follow commit IDs
+
+The optional second line of `fork-commit.txt` records the build label.
+A loose or packed lightweight tag such as `orc1-2.10.2` on the built commit
+gives `2.10.2-orc1`. Unpublished local `main` uses the build's package
+version and the number on `origin/main`, for example `2.11.0-orc1-dev`.
+Without a number the fallback is `BASE-dev`. Local tags grant no permission
+to send a commit ID.
+
+For older stamps, pre-push builds and new tips, the checker matches public
+`orc` refs locally by exact SHA. It remembers a resolved installed label.
+Only a tag on the tip supplies its base version. An unavailable tag list
+leaves the ancestry result intact.
 
 ### Why launch options retain decoded JSON types
 

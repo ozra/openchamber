@@ -5,6 +5,7 @@ import { UpdateDialog } from '@/components/ui/UpdateDialog';
 import type { UpdateInfo } from '@/lib/desktop';
 import { useI18n } from '@/lib/i18n';
 import { checkConnectedServerForUpdates } from '@/stores/useUpdateStore';
+import { ForkVersions } from './ForkVersions';
 
 type UpdateOffer =
   | { kind: 'idle' }
@@ -43,11 +44,16 @@ export function OutdatedServerNotice({ version }: { version: string }) {
       </Button>
       {manual && (
         <div className="w-full space-y-2 text-start">
-          {!manual.info?.available && (
+          {manual.info && !manual.info.available && manual.info.forkUpdate?.status !== 'unknown' && (
             <p className="typography-meta text-[var(--status-error)]">{t('startup.serverOutdated.noUpdate')}</p>
           )}
           {manual.error && <p dir="auto" className="typography-meta text-muted-foreground">{manual.error}</p>}
-          {manual.info?.installBlocked === 'opencode-version' ? (
+          {manual.info?.forkUpdate ? (
+            <p className="typography-meta text-muted-foreground">
+              <ForkVersions fork={manual.info.forkUpdate} />
+              {manual.info.forkUpdate.status === 'unknown' ? t('updateDialog.fork.unknown') : t('updateDialog.fork.instructions')}
+            </p>
+          ) : manual.info?.installBlocked === 'opencode-version' ? (
             <p className="typography-meta text-[var(--status-warning)]">
               {t('updateDialog.openCodeTooOld', {
                 version: manual.info.version || '',

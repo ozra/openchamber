@@ -2,9 +2,11 @@ import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { ForkVersions } from '@/components/update/ForkVersions';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { SimpleMarkdownRenderer } from '@/components/chat/MarkdownRenderer';
 import { Icon } from "@/components/icon/Icon";
@@ -144,7 +146,34 @@ const NotesGroupList: React.FC<{ group: NotesGroup }> = ({ group }) => {
   );
 };
 
-export const UpdateDialog: React.FC<UpdateDialogProps> = ({
+export const UpdateDialog: React.FC<UpdateDialogProps> = (props) => {
+  const { t } = useI18n();
+  const fork = props.info?.forkUpdate;
+  if (!fork) {
+    if (!props.info && (!props.idlePhase || props.idlePhase === 'idle')) return null;
+    return <ReleaseUpdateDialog {...props} />;
+  }
+  const behind = fork.status === 'behind';
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogTitle className="pe-6">{behind ? t('updateDialog.fork.available') : t('settings.openchamber.about.field.updateChannel')}</DialogTitle>
+        <DialogDescription>
+          <ForkVersions fork={fork} />
+          {behind ? t('updateDialog.fork.instructions') : fork.status === 'unknown'
+            ? t('updateDialog.fork.unknown') : t('settings.openchamber.about.state.upToDate')}
+        </DialogDescription>
+        {behind && (
+          <Button className="self-start" onClick={() => void openExternalUrl(fork.url)}>
+            {t('updateDialog.fork.changes')}
+          </Button>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+const ReleaseUpdateDialog: React.FC<UpdateDialogProps> = ({
   open,
   onOpenChange,
   info,

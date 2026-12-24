@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { resolveUpdaterChannel } from './updater-channel.mjs';
 
 export const PRODUCTION_UPDATER_FEED = Object.freeze({
   provider: 'github',
@@ -79,4 +80,12 @@ export const resolveUpdaterFeed = ({
   const url = parseLoopbackUpdaterUrl(environment.OPENCHAMBER_UPDATER_E2E_URL);
   if (!url) return productionFeed;
   return { provider: 'generic', url };
+};
+
+export const resolveUpdaterFeedConfig = (options) => {
+  const feed = resolveUpdaterFeed(options);
+  const updaterChannel = [PRODUCTION_UPDATER_FEED, CANARY_UPDATER_FEED, STABLE_MIRROR_UPDATER_FEED, CANARY_MIRROR_UPDATER_FEED].includes(feed)
+    ? resolveUpdaterChannel({ platform: process.platform, architecture: process.arch })
+    : null;
+  return { feed, updaterChannel };
 };

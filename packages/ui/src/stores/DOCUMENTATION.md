@@ -324,6 +324,17 @@ the choice per profile and surface. No stored data conversion is needed.
 exports stay at the original path. Ownership and composition invariants are in
 `ui/DOCUMENTATION.md`.
 
+### Why source builds compare commits
+
+The fork can advance without a version change. For `forkUpdate` responses the
+running build's comparison alone controls the badge. `unknown` reports a failed
+check and preserves a confirmed offer for the same build. Source builds never
+inherit a downloaded package or offer installation. Only comparison and history
+links under `https://github.com/ozra/openchamber/` can open from these notices.
+Optional `forkUpdate.installedVersion` and `forkUpdate.latestVersion` label
+publications in About and update prompts. Release notes and package checks
+still use `currentVersion` and `version`.
+
 `useUpdateStore` projects desktop package readiness by version. A failed native
 check preserves the offered package; a successful no-update result clears its
 readiness. A changed offer clears readiness while an active download remains

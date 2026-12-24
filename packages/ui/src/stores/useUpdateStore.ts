@@ -151,7 +151,19 @@ function mapRuntimeParams(runtime: ClientRuntime): URLSearchParams {
   return params;
 }
 
+const forkVersion = z.string().trim().min(1).optional().catch(undefined);
+const forkCheck = z.object({
+  current: z.string(),
+  latest: z.string().nullable(),
+  installedVersion: forkVersion,
+  latestVersion: forkVersion,
+  status: z.enum(['behind', 'current', 'unknown']),
+  url: z.string().regex(/^https:\/\/github\.com\/ozra\/openchamber\/(?:compare\/[a-f0-9]+\.\.\.[a-f0-9]+|commits\/main)$/)
+    .catch('https://github.com/ozra/openchamber/commits/main'),
+});
+
 export function parseUpdateCheckResponse(data: {
+  forkUpdate?: unknown;
   available?: boolean;
   version?: string;
   currentVersion?: string;
@@ -165,6 +177,18 @@ export function parseUpdateCheckResponse(data: {
   requiredOpenCodeVersion?: string;
   openCodeVersion?: string;
 }): UpdateInfo {
+  if (data.forkUpdate !== undefined) {
+    const forkUpdate = forkCheck.parse(data.forkUpdate);
+    return {
+      forkUpdate,
+      available: forkUpdate.status === 'behind',
+      currentVersion: data.currentVersion ?? 'unknown',
+      version: data.version,
+    };
+  }
+  if (typeof data.available !== 'boolean') {
+    throw new Error(formatMessage(useI18nStore.getState().dictionary, 'sessions.sidebar.updateCheck.errorTitle'));
+  }
   const openCodeTooOld = data.installBlocked === 'opencode-version'
     && Boolean(data.requiredOpenCodeVersion && data.openCodeVersion);
   return {
@@ -252,6 +276,18 @@ export function getUpdateCheckInstallId(): string | null {
 
 let lastDownloadedDesktopVersion: string | null = null;
 
+function forkCheckState(info: UpdateInfo, previous: UpdateInfo | null, nextCheckInSec: number | null) {
+  lastDownloadedDesktopVersion = null;
+  const unknown = info.forkUpdate?.status === 'unknown';
+  const offer = unknown && previous?.forkUpdate?.status === 'behind' && previous.forkUpdate.current === info.forkUpdate?.current
+    ? previous : info;
+  return {
+    info: offer, available: offer.available, checking: false, lastChecked: Date.now(), nextCheckInSec,
+    downloaded: false, progress: null,
+    error: unknown ? formatMessage(useI18nStore.getState().dictionary, 'updateDialog.fork.unknown') : null,
+  };
+}
+
 const initialState: UpdateState = {
   checking: false,
   available: false,
@@ -288,14 +324,18 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
           checkForDesktopUpdates(),
           checkForWebUpdates('desktop', appVersion),
         ]);
-        const desktopInfo = desktopResult.status === 'fulfilled' ? desktopResult.value : null;
         if (desktopResult.status === 'rejected') throw desktopResult.reason;
+        const desktopInfo = desktopResult.value;
         if (!desktopInfo) {
           throw new Error(formatMessage(useI18nStore.getState().dictionary, 'updateDialog.error.restartUnavailable'));
         }
         suggestedSec = apiResult.status === 'fulfilled'
           ? (apiResult.value?.nextSuggestedCheckInSec ?? null)
           : null;
+        if (desktopInfo.forkUpdate !== undefined) {
+          set(forkCheckState(parseUpdateCheckResponse(desktopInfo), get().info, suggestedSec));
+          return suggestedSec;
+        }
         const previousVersion = get().info?.version ?? null;
         const offeredVersion = desktopInfo.version ?? null;
         const versionChanged =
@@ -325,7 +365,12 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
         return suggestedSec;
       } else if (runtime === 'web') {
         info = await checkForWebUpdates('web');
-        suggestedSec = info?.nextSuggestedCheckInSec ?? null;
+        if (!info) throw new Error(formatMessage(useI18nStore.getState().dictionary, 'sessions.sidebar.updateCheck.errorTitle'));
+        suggestedSec = info.nextSuggestedCheckInSec ?? null;
+        if (info.forkUpdate) {
+          set(forkCheckState(info, get().info, suggestedSec));
+          return suggestedSec;
+        }
       } else if (runtime === 'vscode') {
         const vscodeInfo = await checkForWebUpdates('vscode');
         suggestedSec = vscodeInfo?.nextSuggestedCheckInSec ?? null;
@@ -355,7 +400,7 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
   downloadUpdate: async () => {
     const { available, runtimeType, downloading } = get();
 
-    if (runtimeType !== 'desktop' || !available || downloading) {
+    if (runtimeType !== 'desktop' || !available || downloading || get().info?.forkUpdate) {
       return;
     }
 
@@ -363,7 +408,7 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
 
     try {
       const desktopInfo = await checkForDesktopUpdates();
-      if (!desktopInfo?.available) {
+      if (!desktopInfo?.available || desktopInfo.forkUpdate) {
         throw new Error('Update detected, but desktop package is not ready yet. Retry in a moment.');
       }
 
@@ -461,6 +506,7 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
   },
 
   markDownloaded: (version) => {
+    if (get().info?.forkUpdate) return;
     lastDownloadedDesktopVersion = version;
     set((state) => (
       state.runtimeType === 'desktop' && state.available && state.info?.version === version

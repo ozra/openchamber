@@ -210,9 +210,11 @@ function DesktopInstanceMenuContent({ className }: Props): React.ReactNode {
                 <div className="min-w-0">
                   <div className="typography-ui-label font-medium text-foreground">{t('header.services.remoteUpdate.title')}</div>
                   <div className="typography-micro text-muted-foreground">
-                    {remoteUpdateInfo?.available
+                    {remoteUpdateInfo?.forkUpdate?.status === 'unknown' ? t('updateDialog.fork.unknown')
+                      : remoteUpdateInfo?.forkUpdate?.status === 'behind' ? t('updateDialog.fork.serverAvailable')
+                      : remoteUpdateInfo?.available
                       ? t('header.services.remoteUpdate.available', { version: remoteUpdateInfo.version || '' })
-                      : remoteUpdateChecking
+                      : remoteUpdateChecking || (!remoteUpdateInfo && !remoteUpdateError)
                         ? t('header.services.remoteUpdate.checking')
                         : remoteUpdateError || t('header.services.remoteUpdate.upToDate')}
                   </div>
@@ -223,7 +225,7 @@ function DesktopInstanceMenuContent({ className }: Props): React.ReactNode {
                     className="shrink-0 rounded-md bg-[var(--primary-base)] px-3 py-1.5 typography-ui-label font-medium text-[var(--primary-foreground)] hover:opacity-90"
                     onClick={openRemoteInstanceUpdate}
                   >
-                    {t('header.services.remoteUpdate.actions.open')}
+                    {remoteUpdateInfo.forkUpdate ? t('updateDialog.fork.details') : t('header.services.remoteUpdate.actions.open')}
                   </button>
                 ) : null}
               </div>

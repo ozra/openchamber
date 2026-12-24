@@ -14,6 +14,7 @@ type Props = {
   onOpenUpdate: () => void;
   showRuntimeButtons?: boolean;
   showUpdateButton?: boolean;
+  forkUpdate?: boolean;
 };
 
 const footerButtonClassName = 'inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-interactive-hover/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -23,6 +24,7 @@ export function SidebarFooter({
   onOpenUpdate,
   showRuntimeButtons = true,
   showUpdateButton = true,
+  forkUpdate,
 }: Props): React.ReactNode {
   const { t } = useI18n();
   const shortcutOverrides = useUIStore((state) => state.shortcutOverrides);
@@ -32,7 +34,8 @@ export function SidebarFooter({
     return null;
   }
 
-  const updateLabel = isDesktopRemote ? t('sessions.sidebar.footer.actions.updateApp') : t('sessions.sidebar.footer.actions.update');
+  const updateLabel = forkUpdate ? t('updateDialog.fork.available')
+    : isDesktopRemote ? t('sessions.sidebar.footer.actions.updateApp') : t('sessions.sidebar.footer.actions.update');
 
   return (
     <div className="flex shrink-0 items-center justify-start gap-1 px-2.5 py-2">

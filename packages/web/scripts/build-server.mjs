@@ -14,6 +14,8 @@ const assetExtensions = new Set(['.json', '.txt', '.cjs']);
 
 export async function buildServer(outputDirectory = path.join(webRoot, 'build')) {
   assertServerProgramBoundary();
+  const { checkoutStamp } = await import('../server/lib/self-update/fork-build.ts');
+  const stamp = checkoutStamp(path.resolve(webRoot, '../..'), 'server');
   await fs.rm(outputDirectory, { recursive: true, force: true });
   const result = spawnSync(process.execPath, [
     compiler, '--project', path.join(webRoot, 'tsconfig.server.json'), '--outDir', outputDirectory,
@@ -45,6 +47,7 @@ export async function buildServer(outputDirectory = path.join(webRoot, 'build'))
     }
   };
   await copyAssets('server');
+  await fs.writeFile(path.join(outputDirectory, 'server/fork-commit.txt'), stamp);
   await copyAssets('bin');
   await vendorAccountCore(outputDirectory);
   await fs.chmod(path.join(outputDirectory, 'bin', 'cli.js'), 0o755);

@@ -9,7 +9,7 @@ let downloadHandler: () => Promise<boolean> = async () => true
 let idleQueueResult: 'waiting' | 'unavailable' | 'failure' = 'waiting'
 
 mock.module('@/lib/runtime-fetch', () => ({
-  runtimeFetch: async () => new Response(JSON.stringify({ nextSuggestedCheckInSec: 3600 })),
+  runtimeFetch: async () => new Response(JSON.stringify({ available: false, nextSuggestedCheckInSec: 3600 })),
 }))
 
 const desktop = await import('@/lib/desktop')
@@ -174,7 +174,25 @@ describe('useUpdateStore idle install', () => {
   })
 })
 
+const forkUpdate = {
+  current: 'a'.repeat(40), latest: 'b'.repeat(40), status: 'behind' as const,
+  url: `https://github.com/ozra/openchamber/compare/${'a'.repeat(40)}...${'b'.repeat(40)}`,
+}
+
 describe('parseUpdateCheckResponse', () => {
+  test('a source build offers only the fork comparison and rejects unrelated links', () => {
+    const response = { currentVersion: '2.0.0', version: '2.0.0', available: true, forkUpdate, downloadUrl: 'https://example.org' }
+    expect(parseUpdateCheckResponse(response)).toEqual({ available: true, currentVersion: '2.0.0', version: '2.0.0', forkUpdate })
+    const partial = parseUpdateCheckResponse({ ...response, forkUpdate: { ...forkUpdate, installedVersion: '2.0.0-dev', latestVersion: null } })
+    expect(partial.available).toBe(true)
+    expect(partial.forkUpdate?.installedVersion).toBe('2.0.0-dev')
+    expect(partial.forkUpdate?.latestVersion).toBeUndefined()
+    for (const url of ['https://example.org', 'https://github.com/ozra/openchamber/../../other/project']) {
+      expect(parseUpdateCheckResponse({ ...response, forkUpdate: { ...forkUpdate, url } }).forkUpdate?.url)
+        .toBe('https://github.com/ozra/openchamber/commits/main')
+    }
+  })
+
   test('keeps the reasons the server cannot install an update and drops unknown ones', () => {
     expect(parseUpdateCheckResponse({ available: true, installBlocked: 'manual-install' }).installBlocked).toBe('manual-install')
     expect(parseUpdateCheckResponse({ available: true, installBlocked: 'service-manager' }).installBlocked).toBe('service-manager')
@@ -214,6 +232,27 @@ describe('useUpdateStore checkForUpdates', () => {
     downloadHandler = async () => true
     desktopCheckResult = { available: true, currentVersion: '1.0.0', version: '2.0.0' }
     useUpdateStore.setState({ ...downloadedState })
+  })
+
+  test('a new commit at the same version offers no desktop download and an unknown comparison reports failure', async () => {
+    const numbered = { ...forkUpdate, installedVersion: '2.10.2-orc1', latestVersion: '2.10.2-orc2' }
+    desktopCheckResult = { ...downloadedState.info, currentVersion: '2.10.2', version: '2.10.2', forkUpdate: numbered }
+    await useUpdateStore.getState().checkForUpdates()
+    expect(useUpdateStore.getState().info).toMatchObject({ currentVersion: '2.10.2', version: '2.10.2', forkUpdate: numbered })
+    expect(useUpdateStore.getState()).toMatchObject({ available: true, downloaded: false, error: null })
+    await useUpdateStore.getState().downloadUpdate()
+    expect(useUpdateStore.getState().downloaded).toBe(false)
+    desktopCheckResult = { ...desktopCheckResult, available: false, forkUpdate: { ...forkUpdate, latest: null, status: 'unknown' } }
+    await useUpdateStore.getState().checkForUpdates()
+    expect(useUpdateStore.getState().available).toBe(true)
+    expect(useUpdateStore.getState().error).toContain('Could not compare this build')
+    desktopCheckResult = { ...desktopCheckResult, forkUpdate: { ...forkUpdate, latest: forkUpdate.current, status: 'current' } }
+    await useUpdateStore.getState().checkForUpdates()
+    expect(useUpdateStore.getState()).toMatchObject({ available: false, downloaded: false, error: null })
+    desktopCheckResult = { ...desktopCheckResult, forkUpdate: { ...forkUpdate, latest: null, status: 'unknown' } }
+    await useUpdateStore.getState().checkForUpdates()
+    expect(useUpdateStore.getState().available).toBe(false)
+    expect(useUpdateStore.getState().error).toContain('Could not compare this build')
   })
 
   test('a different offered version drops the downloaded payload', async () => {

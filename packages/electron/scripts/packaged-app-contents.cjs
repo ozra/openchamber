@@ -23,6 +23,7 @@ const REQUIRED_FILES = [
   `${WEB_PACKAGE}/package.json`,
   `${WEB_PACKAGE}/build/server/index.js`,
   `${WEB_PACKAGE}/build/server/index.js.map`,
+  `${WEB_PACKAGE}/build/server/fork-commit.txt`,
   `${WEB_PACKAGE}/build/bin/cli.js`,
   `${WEB_PACKAGE}/build/server/built-in-extensions/registry.json`,
 ];

@@ -4,6 +4,7 @@ import realFs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
+import { loadBuildFixture } from './build.fixture.js';
 
 vi.mock('child_process', () => ({
   execFile: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('../package-manager.js', () => ({
   getCurrentVersion: vi.fn(),
 }));
 
+await loadBuildFixture('upstream');
 const childProcess = await import('child_process');
 const { spawnSync: runShell } = await vi.importActual('child_process');
 const packageManager = await import('../package-manager.js');

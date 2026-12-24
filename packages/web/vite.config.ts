@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { checkoutStamp } from './server/lib/self-update/fork-build';
 import react from '@vitejs/plugin-react';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,6 +61,14 @@ export default defineConfig({
   root: path.resolve(__dirname, '.'),
   cacheDir: process.env.OPENCHAMBER_VITE_CACHE_DIR || undefined,
   plugins: [
+    {
+      name: 'openchamber-fork-commit',
+      apply: 'build',
+      buildStart() {
+        const source = checkoutStamp(path.resolve(__dirname, '../..'), 'public');
+        this.emitFile({ type: 'asset', fileName: 'fork-commit.txt', source });
+      },
+    },
     {
       name: 'openchamber-no-intermediate-maps',
       apply: 'build',

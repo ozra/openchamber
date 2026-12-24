@@ -7,30 +7,10 @@ import { getRegisteredRuntimeAPIs } from '@/contexts/runtimeAPIRegistry';
 import { isVSCodeBootstrapPresent } from '@/lib/vscodeBootstrap';
 import { isUpdateChannel, type UpdateChannel } from '@/lib/updateChannel';
 import { getElectronRuntime, isElectronShell } from '@/lib/desktopRuntime';
+import type { UpdateInfo, UpdateProgress } from '@/lib/updateTypes';
 
 export { isElectronShell } from '@/lib/desktopRuntime';
-
-export type UpdateInfo = {
-  available: boolean;
-  downloaded?: boolean;
-  version?: string;
-  currentVersion: string;
-  body?: string;
-  date?: string;
-  releaseUrl?: string;
-  downloadUrl?: string;
-  nextSuggestedCheckInSec?: number;
-  packageManager?: string;
-  updateCommand?: string;
-  installBlocked?: 'service-manager' | 'manual-install' | 'desktop-host' | 'opencode-version';
-  requiredOpenCodeVersion?: string;
-  openCodeVersion?: string;
-};
-
-export type UpdateProgress = {
-  downloaded: number;
-  total?: number;
-};
+export type { UpdateInfo, UpdateProgress } from '@/lib/updateTypes';
 
 export type { SkillCatalogConfig } from '@/lib/settings/parsers';
 

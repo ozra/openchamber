@@ -34,18 +34,22 @@ const Banner: React.FC<{ title: string; children: React.ReactNode }> = ({ title,
 // An offered update is news, so it gets a tinted strip above the About rows; the rows stay plain facts.
 export const AboutUpdateBanners: React.FC<AboutUpdateBannersProps> = ({ main, remoteHost, appDownload, describeVersion }) => {
   const { t } = useI18n();
-  const versionOf = (info: UpdateInfo | null) => describeVersion(info?.version || '', info?.currentVersion);
+  const title = (info: UpdateInfo | null, owner: keyof typeof TITLE_KEYS, remote = false) => {
+    const fork = info?.forkUpdate;
+    if (fork && !fork.latestVersion) return t(remote ? 'updateDialog.fork.serverAvailable' : 'updateDialog.fork.available');
+    return t(TITLE_KEYS[owner], { version: fork?.latestVersion ?? describeVersion(info?.version || '', info?.currentVersion) });
+  };
   const updateButton = ({ info, onUpdate }: OfferedUpdate) => (
     <Button size="sm" variant="default" onClick={onUpdate} disabled={info?.installBlocked === 'opencode-version'}>
-      {t('settings.openchamber.about.actions.update')}
+      {info?.forkUpdate ? t('updateDialog.fork.details') : t('settings.openchamber.about.actions.update')}
     </Button>
   );
   if (!main && !remoteHost && !appDownload) return null;
   return (
     <div className="space-y-2">
-      {main && <Banner title={t(TITLE_KEYS[main.owner], { version: versionOf(main.info) })}>{updateButton(main)}</Banner>}
+      {main && <Banner title={title(main.info, main.owner)}>{updateButton(main)}</Banner>}
       {remoteHost && (
-        <Banner title={t(TITLE_KEYS.server, { version: versionOf(remoteHost.info) })}>{updateButton(remoteHost)}</Banner>
+        <Banner title={title(remoteHost.info, 'server', true)}>{updateButton(remoteHost)}</Banner>
       )}
       {appDownload && (
         <Banner title={t(TITLE_KEYS.app, { version: appDownload.version })}>

@@ -707,6 +707,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
         onOpenUpdate={handleOpenUpdateDialog}
         showRuntimeButtons={!isVSCode}
         showUpdateButton={showSidebarUpdateButton}
+        forkUpdate={Boolean(updateStore.info?.forkUpdate)}
       />
 
       <UpdateDialog

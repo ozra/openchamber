@@ -56,6 +56,7 @@ type ConnectedServerUpdate = {
 const IDLE_SERVER_UPDATE: ConnectedServerUpdate = { info: null, checking: false, available: false, error: null };
 
 function useConnectedServerUpdate(enabled: boolean) {
+  const { t } = useI18n();
   const [state, setState] = React.useState<ConnectedServerUpdate>(IDLE_SERVER_UPDATE);
 
   const check = React.useCallback(async () => {
@@ -63,7 +64,8 @@ function useConnectedServerUpdate(enabled: boolean) {
     setState((current) => ({ ...current, checking: true, error: null }));
     try {
       const info = await checkConnectedServerForUpdates();
-      setState({ info, checking: false, available: info.available, error: null });
+      setState({ info, checking: false, available: info.available,
+        error: info.forkUpdate?.status === 'unknown' ? t('updateDialog.fork.unknown') : null });
     } catch (error) {
       setState({
         info: null,
@@ -72,7 +74,7 @@ function useConnectedServerUpdate(enabled: boolean) {
         error: error instanceof Error ? getUpdateCheckErrorMessage(error) : String(error),
       });
     }
-  }, [enabled]);
+  }, [enabled, t]);
 
   return { ...state, check };
 }
@@ -192,22 +194,8 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
   }, [isDesktopRemote]);
   const nativeAppVersion = useNativeAppVersion(isNativeApp);
   const update = isNativeApp
-    ? {
-      info: serverUpdate.info,
-      checking: serverUpdate.checking,
-      available: serverUpdate.available,
-      error: serverUpdate.error,
-      checkForUpdates: serverUpdate.check,
-      runtimeType: 'web' as const,
-    }
-    : {
-      info: updateStore.info,
-      checking: updateStore.checking,
-      available: updateStore.available,
-      error: updateStore.error,
-      checkForUpdates: updateStore.checkForUpdates,
-      runtimeType: updateStore.runtimeType,
-    };
+    ? { ...serverUpdate, checkForUpdates: serverUpdate.check, runtimeType: 'web' as const }
+    : updateStore;
 
   const describeVersion = (version: string, beside?: string | null) => {
     const canary = parseCanaryVersion(version);
@@ -218,10 +206,11 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
       })
       : version;
   };
-  const offeredVersion = update.available ? update.info?.version : null;
-  const currentVersion = describeVersion(openChamberVersion || update.info?.currentVersion || 'unknown', offeredVersion);
-  const appVersion = describeVersion(desktopAppVersion || updateStore.info?.currentVersion || 'unknown', offeredVersion);
-  const remoteHostVersion = openChamberVersion || remoteHostUpdate?.info?.currentVersion || 'unknown';
+  const fork = update.info?.forkUpdate;
+  const offeredVersion = update.available && !fork ? update.info?.version : null;
+  const currentVersion = fork?.installedVersion ?? describeVersion(openChamberVersion || update.info?.currentVersion || 'unknown', offeredVersion);
+  const appVersion = fork?.installedVersion ?? describeVersion(desktopAppVersion || updateStore.info?.currentVersion || 'unknown', offeredVersion);
+  const remoteHostVersion = remoteHostUpdate?.info?.forkUpdate?.installedVersion || openChamberVersion || remoteHostUpdate?.info?.currentVersion || 'unknown';
 
   const renderReleaseNotes = (
     installed: string | null | undefined,
@@ -258,7 +247,7 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
   const isNpmServer = updateStore.runtimeType === 'web' && isWebServer && openChamberVersion !== null;
   const [updateChannel, setUpdateChannel] = React.useState<UpdateChannel | null>(null);
   React.useEffect(() => {
-    if (!isDesktopApp && !isNpmServer) return;
+    if (fork || (!isDesktopApp && !isNpmServer)) return;
     let cancelled = false;
     const load = isDesktopApp ? getDesktopUpdateChannel() : loadServerUpdateChannel(openChamberVersion ?? '');
     void load.then((channel) => {
@@ -267,19 +256,23 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
     return () => {
       cancelled = true;
     };
-  }, [isDesktopApp, isNpmServer, openChamberVersion]);
+  }, [fork, isDesktopApp, isNpmServer, openChamberVersion]);
   const openCode = useOpenCodeUpgrade(t('opencodeUpdate.toast.failed.description'));
   const openCodeVersion = openCode.status?.currentVersion ?? null;
   const openCodeUpdateVersion = openCode.phase.kind === 'installed' ? null : openCode.status?.availableVersion ?? null;
   const [commandCopied, setCommandCopied] = React.useState(false);
 
   const serverUpdateLabel = (info: UpdateInfo | null) => {
+    if (info?.forkUpdate?.latestVersion) return t('settings.openchamber.about.updateBanner.serverAvailable', { version: info.forkUpdate.latestVersion });
+    if (info?.forkUpdate) return t('updateDialog.fork.serverAvailable');
     const version = describeVersion(info?.version || '', info?.currentVersion);
     return info?.packageManager === 'electron'
       ? t('settings.openchamber.about.actions.updateDesktopToVersion', { version })
       : t('settings.openchamber.about.actions.updateServerToVersion', { version });
   };
   const openChamberUpdateLabel = (() => {
+    if (fork?.latestVersion) return t('settings.openchamber.about.updateBanner.available', { version: fork.latestVersion });
+    if (fork) return t('updateDialog.fork.available');
     const version = describeVersion(update.info?.version || '', update.info?.currentVersion);
     if (isNativeApp) return serverUpdateLabel(update.info);
     return isDesktopRemote
@@ -316,7 +309,7 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
     }
     void update.checkForUpdates();
   };
-  const updateChannelControl = updateChannel && (
+  const updateChannelControl = !fork && updateChannel && (
     <SettingsChipGroup
       value={updateChannel}
       onChange={(channel) => void chooseUpdateChannel(channel)}
@@ -516,7 +509,7 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
     };
   }, []);
 
-  const remoteHostUpdateChecking = remoteHostUpdate?.checking ?? false;
+  const remoteHostUpdateChecking = Boolean(remoteHostUpdate && (remoteHostUpdate.checking || remoteHostUpdate.error || !remoteHostUpdate.info));
   const remoteHostUpdateAvailable = remoteHostUpdate?.available ?? false;
 
   const didInitiateCheck = React.useRef(false);
@@ -578,7 +571,7 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
         {updateChannelControl && <div className="flex justify-center">{updateChannelControl}</div>}
 
         <div className="flex justify-center">
-          {!update.available && !update.error && (
+          {!update.available && (
             <Button
               type="button"
               variant="outline"
@@ -699,7 +692,7 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
         {t('settings.openchamber.about.state.checking')}
       </span>
     </>
-  ) : !update.available && !update.error ? (
+  ) : update.info && !update.available && !update.error ? (
     <>
       {statusSeparator}
       <span className="typography-meta text-muted-foreground">{t('settings.openchamber.about.state.upToDate')}</span>
@@ -795,7 +788,7 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
               {t('settings.openchamber.about.actions.checkForUpdates')}
             </Button>
           </SettingsFieldRow>
-          <DesktopAutoUpdateRow enabled={isDesktopApp} onEnabled={() => void update.checkForUpdates()} />
+          <DesktopAutoUpdateRow enabled={isDesktopApp && Boolean(update.info) && !fork} onEnabled={() => void update.checkForUpdates()} />
           <SettingsFieldRow label={t('settings.openchamber.about.field.openCodeVersion')} {...valueRow}>
             {versionValue(openCodeVersion || t('settings.openchamber.about.state.unknown'))}
             {openCodeUpdate?.action}

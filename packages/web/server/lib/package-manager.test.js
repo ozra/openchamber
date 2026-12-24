@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { loadBuildFixture } from './self-update/build.fixture.js';
 
 // Mock child_process to prevent real spawnSync calls that would hang in tests
 vi.mock('node:child_process', () => ({
@@ -31,6 +32,7 @@ afterAll(() => {
   if (windowsShimDir) fs.rmSync(windowsShimDir, { recursive: true, force: true });
 });
 
+await loadBuildFixture('upstream');
 const {
   checkForUpdates,
   detectPackageManager,

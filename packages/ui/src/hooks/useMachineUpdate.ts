@@ -32,6 +32,7 @@ export const machineUpdateFailureText = (t: Translate, name: string, run: Failed
 };
 
 export const machineUpdateBlockedText = (t: Translate, name: string, check: Extract<MachineUpdateCheck, { kind: 'blocked' }>) => {
+  if (check.block === 'fork') return t('updateDialog.fork.machine', { machine: name });
   if (check.block === 'enterprise') return t('machineUpdate.blocked.enterprise', { machine: name });
   if (check.block === 'opencode-version' && check.requiredOpenCode) {
     return t('machineUpdate.blocked.openCode', { machine: name, version: check.requiredOpenCode });

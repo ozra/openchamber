@@ -87,6 +87,11 @@ checks pass. Failed, interrupted or incomplete runs block the push, including
 unrelated failures. If the revision changes, rerun the suite. A green run
 does not authorize a push.
 
+For an explicitly authorized push to `ozra/openchamber` main, use
+`bun run fork:push` from a clean main checkout. It runs the full suite itself,
+then publishes the tested commit and its numbered tag atomically. A plain
+push bypasses numbering. Never move or delete published `orc` tags.
+
 ### Shared behavior
 
 - Label turn timing and token rates as approximate. The protocol marks only

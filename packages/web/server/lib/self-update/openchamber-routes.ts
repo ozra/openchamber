@@ -9,6 +9,7 @@ import type { UpdateCheckResult } from '../package-manager.js';
 import type { DesktopUpdater } from '../../index.js';
 import type { createNotificationTemplateRuntime } from '../notifications/template-runtime.js';
 import { isString } from '../shared/object-guards.js';
+import { checkForkUpdate, isForkBuild } from './fork-update.js';
 
 export interface OpenChamberRouteDependencies {
   fs: typeof import('node:fs');
@@ -203,6 +204,9 @@ export const registerOpenChamberRoutes = (app: Application, dependencies: OpenCh
         reportUsage: !caller.hub && parseReportUsage(parseString(req.query.reportUsage)),
       };
       let updateInfo: RouteUpdateInfo;
+      if (isForkBuild && updateRequest.appType !== 'mobile-capacitor' && updateRequest.appType !== 'vscode') {
+        return res.json(await checkForkUpdate());
+      }
       if (process.env.OPENCHAMBER_RUNTIME === 'desktop' && updateRequest.appType === 'web') {
         if (desktopRestartError && req.query.updateStatus === 'true') {
           return res.status(503).json({
@@ -277,6 +281,9 @@ export const registerOpenChamberRoutes = (app: Application, dependencies: OpenCh
     try {
       const caller = await refuseHubInEnterprise(req, res);
       if (caller.refused) return;
+      if (isForkBuild) {
+        return res.status(409).json({ code: 'FORK_BUILD', error: 'Pull the latest changes and rebuild OpenChamber.' });
+      }
       if (process.env.OPENCHAMBER_RUNTIME === 'desktop') {
         if (!desktopUpdater) {
           return res.status(503).json({

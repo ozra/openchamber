@@ -20,6 +20,7 @@ This module owns update notifications, compatibility recovery, and the release-n
 - Release-note responses use `YYYY-MM-DD` dates, newest-first releases, and non-empty groups in changelog order with Markdown bullets. Unavailable notes return `null`; an empty list means the changelog has no notes for the requested range.
 - The Markdown parser accepts the group headings emitted by `packages/web/server/lib/changelog/update-notes.js`. Other formats, including arbitrary GitHub updater notes, remain unparsed.
 - Release-note links open in the external browser on desktop as well as web.
+- A source build opens the fork comparison and gives pull and rebuild instructions. The sidebar, About and remote host notices use the same dialog. An unknown comparison cannot confirm that a build is current.
 
 ## Decisions
 
