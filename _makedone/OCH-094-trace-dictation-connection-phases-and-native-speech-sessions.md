@@ -70,3 +70,7 @@ Independent GPT-6.2 Sol review: reproduced missing WAV immediately after awaitin
 ### 2026-12-22 09:09 · OpenCode (GPT-6.3 Astra, ses_d630ad30dffe0yNmuqUiLJ3RUb)
 
 Set status=review.
+
+### 2026-12-25 08:03 · technical agent (GPT-6.3 Astra, ses_d6d25d1c7ffeFG1sFZRIkNTocU)
+
+Delayed deployment record from detached supervisor och-deploy-OCH-094-20261222-100919-b831ef51d4e6121e: deployment retained at 2026-12-22 09:16:28 UTC after seven-minute window. Wrapper and supervisor exit 0, local HTTP 200 (8 ms), direct shared OpenCode passed (124 ms), public HTTP 200 (109 ms). Browser diagnostic accessor verified locally and publicly; replay directory configured 0700, no replay_unavailable reported. No rollback or audio access. Deployment verification only, not user acceptance.

@@ -123,7 +123,7 @@ only an authorized upgrade or authenticated report can displace a saved attempt.
 The same ID on the WebSocket query links a failure to upgrade arrival, rejection
 or readiness. It grants no access. Missing IDs on older clients are generated
 server-side. The private `connections.json` snapshot in the replay directory
-(0600, atomic replace) contains at most three attempts, including failed dials
+(0600, atomic replace) contains at most 50 attempts, including failed dials
 without audio. A new stream on a reused socket also rotates the window. Late
 provider events cannot recreate an evicted stream. The window starts fresh on
 server restart and replaces the old file on first activity. There is no HTTP
@@ -133,8 +133,8 @@ Native replay is disabled unless `OCH_DICTATION_REPLAY_DIR` names an existing
 absolute, private (0700), server-owned Linux directory without symlinks.
 Use dedicated storage excluded from backups. This requires `/proc` and
 `/usr/bin/flock`. There is no replay route. On native session close, including
-disconnect or cancel, a nonempty capture replaces the oldest of three 0600
-`och-replay-{0,1,2}.wav` slots by atomic rename. Recency follows first audio
+disconnect or cancel, a nonempty capture replaces the oldest of 50 private
+0600 WAV slots (`och-replay-0.wav` through `och-replay-49.wav`) by atomic rename. Recency follows first audio
 arrival. Graceful shutdown closes live recordings and waits up to five seconds
 for queued writes to finish. `event=replay_shutdown_timeout` means the process
 may exit before publication. Clips persist until overwritten or manually removed. Disabling
@@ -144,6 +144,10 @@ The writer pins each directory component with `O_NOFOLLOW` and holds a
 directory lock through replacement so overlapping processes serialize.
 At most three active captures, three pending captures and one in-flight write
 hold PCM, each limited to the native 180 seconds.
+
+The 50-entry window is temporary for bilingual detection benchmarking. Before
+returning to ten, account for slots 10–49: reducing the limit alone would leave
+those files outside rotation. No automatic deletion on configuration changes.
 
 Each WAV holds mono 16 kHz signed PCM16LE. The `ochT` chunk stores the ASCII
 trace at byte offset 44 (32 bytes), then the first audio timestamp in epoch

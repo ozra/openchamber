@@ -1,7 +1,7 @@
 import { channel, type ChannelListener } from 'node:diagnostics_channel';
 import { open, rename, unlink } from 'node:fs/promises';
 import { z } from 'zod';
-import { replayDirectory } from './private-directory.js';
+import { DICTATION_HISTORY_LIMIT, replayDirectory } from './private-directory.js';
 
 export const dictationEvents = channel('openchamber.dictation');
 const id = z.string().regex(/^[a-f0-9]{32}$/);
@@ -69,7 +69,7 @@ export function createDiagnostics(directory = process.env.OCH_DICTATION_REPLAY_D
     pending.delete(dial_id);
     rows.push(row);
     rows.sort((a, b) => a.started - b.started);
-    if (rows.length > 3) rows.shift();
+    if (rows.length > DICTATION_HISTORY_LIMIT) rows.shift();
     return row;
   }
   function latest(dial: string) {

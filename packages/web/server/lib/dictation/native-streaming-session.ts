@@ -1,7 +1,7 @@
 import { dictationEvents } from './diagnostics.js';
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { replayDirectory } from './private-directory.js';
+import { DICTATION_HISTORY_LIMIT, replayDirectory } from './private-directory.js';
 import { constants } from 'node:fs';
 import { open, rename, unlink } from 'node:fs/promises';
 import { WebSocket } from 'ws';
@@ -89,7 +89,7 @@ async function saveReplay({ directory, traceId, pcm, size, order }: Replay) {
   const root = `/proc/self/fd/${dir.fd}`;
   const temp = `${root}/.och-replay.tmp`;
   try {
-    const paths = [0, 1, 2].map(slot => `${root}/och-replay-${slot}.wav`);
+    const paths = Array.from({ length: DICTATION_HISTORY_LIMIT }, (_, slot) => `${root}/och-replay-${slot}.wav`);
     const sequence = [];
     for (const path of paths) sequence.push(await slotSequence(path));
     const earliest = Math.min(...sequence);

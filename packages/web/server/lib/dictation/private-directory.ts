@@ -3,6 +3,8 @@ import { constants } from 'node:fs';
 import { open, unlink } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 
+export const DICTATION_HISTORY_LIMIT = 50;
+
 export async function replayDirectory(path: string) {
   if (process.platform !== 'linux' || !isAbsolute(path)) throw new Error('Invalid replay directory');
   const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;

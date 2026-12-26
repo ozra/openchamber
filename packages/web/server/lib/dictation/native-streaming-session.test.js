@@ -90,8 +90,9 @@ describe('native streaming dictation', () => {
       if (JSON.parse(raw.toString()).type === 'start') socket.send('{"type":"ready"}');
       else socket.send('{"type":"done","text":"sensitive"}');
     }));
+    const trace = n => n.toString(16).padStart(32, '0');
     async function record(n, Session = NativeStreamingTranscriptionSession, finish = false) {
-      const session = new Session({ baseURL: upstream.baseURL, model: 'auto', traceId: String(n).repeat(32) });
+      const session = new Session({ baseURL: upstream.baseURL, model: 'auto', traceId: trace(n) });
       try {
         await session.connect();
         if (n) {
@@ -113,7 +114,7 @@ describe('native streaming dictation', () => {
       await record(1, NativeStreamingTranscriptionSession, true);
       await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('event=replay_saved slot=0')));
       expect(await readdir(dir)).toEqual(['och-replay-0.wav']);
-      expect((await readFile(slot(0))).toString('ascii', 44, 76)).toBe('1'.repeat(32));
+      expect((await readFile(slot(0))).toString('ascii', 44, 76)).toBe(trace(1));
       await Promise.all([record(2), record(3)]);
       await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('event=replay_saved slot=2')));
       vi.resetModules();
@@ -121,11 +122,14 @@ describe('native streaming dictation', () => {
       await writeFile(join(dir, '.och-replay.tmp'), 'interrupted', { mode: 0o600 });
       await fresh.cleanInterruptedReplay();
       expect(await readdir(dir)).toHaveLength(3);
-      await record(4, fresh.NativeStreamingTranscriptionSession);
-      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`[Dictation] trace_id=${'4'.repeat(32)} event=replay_saved slot=0`));
-      expect(await readdir(dir)).toHaveLength(3);
+      for (let n = 4; n <= 51; n++) {
+        await record(n, fresh.NativeStreamingTranscriptionSession);
+        await fresh.waitForNativeReplays();
+        expect(log).toHaveBeenCalledWith(`[Dictation] trace_id=${trace(n)} event=replay_saved slot=${(n - 1) % 50}`);
+      }
+      expect(await readdir(dir)).toHaveLength(50);
       const ids = [];
-      for (const index of [0, 1, 2]) {
+      for (let index = 0; index < 50; index++) {
         const wav = await readFile(slot(index));
         expect((await stat(slot(index))).mode & 0o777).toBe(0o600);
         expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
@@ -133,31 +137,31 @@ describe('native streaming dictation', () => {
         expect(wav.readUInt16LE(22)).toBe(1);
         expect(wav.readUInt32LE(24)).toBe(16000);
         expect(wav.readUInt16LE(34)).toBe(16);
-        const id = Number(wav.toString('ascii', 44, 45));
+        const id = wav[92];
         ids.push(id);
-        expect(wav.toString('ascii', 44, 76)).toBe(String(id).repeat(32));
+        expect(wav.toString('ascii', 44, 76)).toBe(trace(id));
         expect(wav.readUInt32LE(88)).toBe(4);
         expect([...wav.subarray(92)]).toEqual([id, 0, 0, id]);
       }
-      expect(ids.sort()).toEqual([2, 3, 4]);
+      expect(ids.sort((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, i) => i + 2));
       expect(JSON.stringify(log.mock.calls)).not.toContain('sensitive');
       // Separate module instances have independent queues, as during restart.
-      await Promise.all([record(7), record(8, fresh.NativeStreamingTranscriptionSession)]);
-      await vi.waitFor(() => expect(log.mock.calls.filter(([line]) => line.includes('event=replay_saved'))).toHaveLength(6));
-      const after = await Promise.all([0, 1, 2].map(async n => (await readFile(slot(n))).toString('ascii', 44, 45)));
-      expect(after.sort()).toEqual(['4', '7', '8']);
+      await Promise.all([record(52), record(53, fresh.NativeStreamingTranscriptionSession)]);
+      await vi.waitFor(() => expect(log.mock.calls.filter(([line]) => line.includes('event=replay_saved'))).toHaveLength(53));
+      const after = await Promise.all([0, 1, 2].map(async n => (await readFile(slot(n))).toString('ascii', 44, 76)));
+      expect(after.sort()).toEqual([51, 52, 53].map(trace));
       const target = join(dir, 'untouched');
       await writeFile(target, 'private');
       await rm(slot(1));
       await symlink(target, slot(1));
       await record(5);
-      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`[Dictation] trace_id=${'5'.repeat(32)} event=replay_failed`));
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`[Dictation] trace_id=${trace(5)} event=replay_failed`));
       expect(await readFile(target, 'utf8')).toBe('private');
       await rm(slot(1));
       await symlink(dir, join(dir, 'link'));
       vi.stubEnv('OCH_DICTATION_REPLAY_DIR', join(dir, 'link'));
       await record(6);
-      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`[Dictation] trace_id=${'6'.repeat(32)} event=replay_failed`));
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`[Dictation] trace_id=${trace(6)} event=replay_failed`));
       expect(await readdir(dir)).not.toContain('och-replay-1.wav');
     } finally { upstream.close(); await rm(dir, { recursive: true, force: true }); }
   });

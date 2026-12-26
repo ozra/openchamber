@@ -182,7 +182,7 @@ const send = (socket, message) => socket.send(JSON.stringify(message));
 it.runIf(process.platform === 'linux')('rotates streams on a reused connection and cannot restore an old trace on late completion', async () => {
   const diagnostics = createDiagnostics(modelsDir);
   const dial = 'f'.repeat(32);
-  const traces = [1, 2, 3, 4].map(n => String(n).repeat(32));
+  const traces = Array.from({ length: 51 }, (_, i) => (i + 1).toString(16).padStart(32, '0'));
   diagnostics.upgrade(dial);
   diagnostics.authorized(dial);
   for (const trace of traces) {
@@ -215,7 +215,7 @@ it('bounds shutdown even if diagnostics storage hangs and ignores requests once 
   }
 });
 
-it.runIf(process.platform === 'linux')('joins the HTTP report to a real upgrade and rotates private diagnostics after three attempts', async () => {
+it.runIf(process.platform === 'linux')('joins the HTTP report to a real upgrade and rotates private diagnostics after fifty attempts', async () => {
   vi.stubEnv('OCH_DICTATION_REPLAY_DIR', modelsDir);
   const app = express();
   const server = http.createServer(app);
@@ -229,12 +229,12 @@ it.runIf(process.platform === 'linux')('joins the HTTP report to a real upgrade 
   const base = `127.0.0.1:${server.address().port}/api/dictation`;
   const post = async (n, extra = {}) => (await fetch(`http://${base}/connection-failure`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ dial_id: String(n).repeat(32), age_ms: 0, phases: [{ event: 'connect_timeout', elapsed_ms: 10002 }], ...extra }),
+    body: JSON.stringify({ dial_id: n.toString(16).padStart(32, '0'), age_ms: 0, phases: [{ event: 'connect_timeout', elapsed_ms: 10002 }], ...extra }),
   })).status;
   const file = path.join(modelsDir, 'connections.json');
   const read = async () => JSON.parse(await readFile(file, 'utf8'));
   try {
-    const { socket, messages } = await connect(`ws://${base}/ws?dial_id=${'1'.repeat(32)}&ignored=private`);
+    const { socket, messages } = await connect(`ws://${base}/ws?dial_id=${'1'.padStart(32, '0')}&ignored=private`);
     await vi.waitFor(() => expect(messages.some(m => m.type === 'ready')).toBe(true));
     expect(await post(1)).toBe(204);
     expect(await post(1, { text: 'private' })).toBe(400);
@@ -247,7 +247,8 @@ it.runIf(process.platform === 'linux')('joins the HTTP report to a real upgrade 
       expect(JSON.stringify(rows)).not.toContain('private');
     });
     expect((await stat(file)).mode & 0o777).toBe(0o600);
-    for (const n of [2, 3, 4]) expect(await post(n)).toBe(204);
+    const retained = Array.from({ length: 50 }, (_, i) => i + 2);
+    for (const n of retained) expect(await post(n)).toBe(204);
     expect(await post(1, { age_ms: 60000 })).toBe(204);
     for (const n of [5, 6, 7]) {
       const denied = new WebSocket(`ws://${base}/ws?dial_id=${String(n).repeat(32)}`, { origin: 'null' });
@@ -256,7 +257,7 @@ it.runIf(process.platform === 'linux')('joins the HTTP report to a real upgrade 
     socket.close();
     await once(socket, 'close');
     await runtime.stop();
-    expect((await read()).map(row => row.dial_id)).toEqual([2, 3, 4].map(n => String(n).repeat(32)));
+    expect((await read()).map(row => row.dial_id)).toEqual(retained.map(n => n.toString(16).padStart(32, '0')));
   } finally {
     vi.unstubAllEnvs();
     await runtime.stop();
