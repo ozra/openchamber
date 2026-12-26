@@ -4,7 +4,7 @@ import { Icon } from '@/components/icon/Icon';
 import { toast } from '@/components/ui/toast';
 import { useI18n } from '@/lib/i18n';
 import { getClientPlatform } from '@/lib/platform';
-import { openExternalUrl } from '@/lib/url';
+import { downloadAndroidUpdate } from '@/lib/downloadAndroidUpdate';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import { getDeferredSafeStorage } from '@/stores/utils/safeStorage';
 
@@ -16,6 +16,7 @@ export const MobileAppUpdateToast: React.FC = () => {
   const available = useUpdateStore((state) => state.available);
   const runtimeType = useUpdateStore((state) => state.runtimeType);
   const version = useUpdateStore((state) => state.info?.version);
+  const build = useUpdateStore((state) => state.info?.androidRelease?.versionCode);
   const downloadUrl = useUpdateStore((state) => state.info?.downloadUrl);
   const seenVersionsRef = React.useRef(new Set<string>());
 
@@ -25,36 +26,37 @@ export const MobileAppUpdateToast: React.FC = () => {
       return;
     }
 
-    if (getDeferredSafeStorage().getItem(DISMISSED_VERSION_KEY) === version) {
+    const offer = build ? `${version}#${build}` : version;
+    if (getDeferredSafeStorage().getItem(DISMISSED_VERSION_KEY) === offer) {
       return;
     }
 
-    if (seenVersionsRef.current.has(version)) {
+    if (seenVersionsRef.current.has(offer)) {
       return;
     }
 
-    seenVersionsRef.current.add(version);
+    seenVersionsRef.current.add(offer);
 
     toast.info(t('mobileUpdate.toast.available.title'), {
       id: TOAST_ID,
-      description: t('mobileUpdate.toast.available.description', { version }),
+      description: t('mobileUpdate.toast.available.description', { version: build ? `${version} (#${build})` : version }),
       duration: Infinity,
       icon: <Icon name="download" className="h-4 w-4 text-muted-foreground" />,
       action: {
         label: t('mobileUpdate.toast.actions.download'),
         onClick: () => {
-          void openExternalUrl(downloadUrl);
+          void downloadAndroidUpdate(downloadUrl);
         },
       },
       // external: https://github.com/emilkowalski/sonner/blob/main/src/index.tsx Sonner calls onDismiss for programmatic dismissal as well as closing or swiping.
       onDismiss: () => {
         const current = useUpdateStore.getState();
-        if (current.available && current.info?.version === version) {
-          getDeferredSafeStorage().setItem(DISMISSED_VERSION_KEY, version);
+        if (current.available && current.info?.version === version && current.info.androidRelease?.versionCode === build) {
+          getDeferredSafeStorage().setItem(DISMISSED_VERSION_KEY, offer);
         }
       },
     });
-  }, [available, downloadUrl, runtimeType, t, version]);
+  }, [available, build, downloadUrl, runtimeType, t, version]);
 
   return null;
 };

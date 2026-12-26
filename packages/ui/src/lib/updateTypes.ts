@@ -15,6 +15,7 @@ export type UpdateInfo = {
   date?: string;
   releaseUrl?: string;
   downloadUrl?: string;
+  androidRelease?: { versionCode: number; version: string; sha256: string };
   nextSuggestedCheckInSec?: number;
   packageManager?: string;
   updateCommand?: string;

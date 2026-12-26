@@ -2,7 +2,6 @@ import React from 'react';
 import { checkConnectedServerForUpdates, useUpdateStore } from '@/stores/useUpdateStore';
 import type { UpdateInfo } from '@/lib/desktop';
 import { getClientPlatform, isCapacitorApp } from '@/lib/platform';
-import { openExternalUrl } from '@/lib/url';
 import { useShallow } from 'zustand/react/shallow';
 import { UpdateDialog } from '@/components/ui/UpdateDialog';
 import { useDeviceInfo } from '@/lib/device';
@@ -25,7 +24,7 @@ import { getUpdateCheckErrorMessage } from '@/lib/updateCheckError';
 import { InstanceServiceUrls } from './InstanceServiceUrls';
 import { DesktopAutoUpdateRow } from './DesktopAutoUpdateRow';
 import { AboutReleaseNotes } from './AboutReleaseNotes';
-import { AboutUpdateBanners } from './AboutUpdateBanners';
+import { AboutUpdateBanners, AndroidUpdateControls } from './AboutUpdateBanners';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import {
   SettingsChipGroup,
@@ -286,14 +285,6 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
   const appDownloadUrl = isAndroidApp && updateStore.runtimeType === 'mobile' && updateStore.available
     ? updateStore.info?.downloadUrl ?? null
     : null;
-  const appUpdateButton = appDownloadUrl ? (
-    <Button type="button" size="sm" variant="outline" onClick={() => void openExternalUrl(appDownloadUrl)}>
-      <Icon name="download" className="size-4" />
-      {t('settings.openchamber.about.actions.downloadAppVersion', {
-        version: describeVersion(updateStore.info?.version || '', nativeAppVersion),
-      })}
-    </Button>
-  ) : null;
 
   const chooseUpdateChannel = async (channel: UpdateChannel) => {
     if (channel === updateChannel) return;
@@ -571,13 +562,13 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
         {updateChannelControl && <div className="flex justify-center">{updateChannelControl}</div>}
 
         <div className="flex justify-center">
-          {!update.available && (
+          {(!update.available || isAndroidApp) && (
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={checkAll}
-              disabled={isChecking}
+              disabled={isChecking || appChecking}
               className="w-auto justify-center gap-2"
             >
               {isChecking ? <Spinner className="size-4" /> : <Icon name="refresh" className="size-4" />}
@@ -604,7 +595,10 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({ initialUpdateDialo
           )}
         </div>
 
-        {appUpdateButton && <div className="flex justify-center">{appUpdateButton}</div>}
+        {isAndroidApp && (
+          <AndroidUpdateControls failed={Boolean(updateStore.error)} url={appDownloadUrl}
+            version={describeVersion(updateStore.info?.version || '', nativeAppVersion)} />
+        )}
 
         {manualUpdateNotice}
 

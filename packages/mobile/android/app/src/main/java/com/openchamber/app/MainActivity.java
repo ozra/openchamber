@@ -66,6 +66,7 @@ public class MainActivity extends BridgeActivity {
         // App-local plugins must be registered before the bridge starts.
         registerPlugin(ClipboardTextPlugin.class);
         registerPlugin(FileSharePlugin.class);
+        registerPlugin(AndroidUpdatePlugin.class);
         registerPlugin(ImagePastePlugin.class);
         registerPlugin(PushKeyPlugin.class);
         registerPlugin(AccountKeyPlugin.class);

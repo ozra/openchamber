@@ -1,11 +1,32 @@
 import React from 'react';
 import type { UpdateInfo } from '@/lib/desktop';
-import { openExternalUrl } from '@/lib/url';
+import { downloadAndroidUpdate } from '@/lib/downloadAndroidUpdate';
 import { useI18n } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/icon/Icon';
 
 type OfferedUpdate = { info: UpdateInfo | null; onUpdate: () => void };
+
+export function AndroidUpdateControls({ failed, url, version }: { failed: boolean; url: string | null; version: string }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {failed && (
+        <p role="status" className="text-center typography-ui text-muted-foreground">
+          {t('mobileUpdate.toast.checkFailed')}
+        </p>
+      )}
+      {url && (
+        <div className="flex justify-center">
+          <Button type="button" size="sm" variant="outline" onClick={() => void downloadAndroidUpdate(url)}>
+            <Icon name="download" className="size-4" />
+            {t('settings.openchamber.about.actions.downloadAppVersion', { version })}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
 
 type AboutUpdateBannersProps = {
   /** The update the page's own update flow installs; `owner` names what it updates. */
@@ -53,7 +74,7 @@ export const AboutUpdateBanners: React.FC<AboutUpdateBannersProps> = ({ main, re
       )}
       {appDownload && (
         <Banner title={t(TITLE_KEYS.app, { version: appDownload.version })}>
-          <Button size="sm" variant="default" onClick={() => void openExternalUrl(appDownload.url)}>
+          <Button size="sm" variant="default" onClick={() => void downloadAndroidUpdate(appDownload.url)}>
             {t('settings.openchamber.about.actions.download')}
           </Button>
         </Banner>

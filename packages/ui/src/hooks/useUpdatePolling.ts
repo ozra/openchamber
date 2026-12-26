@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { listenDesktopUpdateDownloaded } from '@/lib/desktop-auto-update';
+import { getClientPlatform } from '@/lib/platform';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 
 export function useUpdatePolling() {
@@ -53,7 +54,16 @@ export function useUpdatePolling() {
 
     scheduleNext(initialDelayMs);
 
+    const resume = () => {
+      if (document.visibilityState !== 'visible' || getClientPlatform() !== 'android') return;
+      const state = useUpdateStore.getState();
+      if (state.checking || (state.lastChecked && Date.now() - state.lastChecked < minIntervalMs)) return;
+      if (timer !== null) window.clearTimeout(timer);
+      scheduleNext(initialDelayMs);
+    };
+    document.addEventListener('visibilitychange', resume);
     return () => {
+      document.removeEventListener('visibilitychange', resume);
       disposed = true;
       if (timer !== null) {
         window.clearTimeout(timer);

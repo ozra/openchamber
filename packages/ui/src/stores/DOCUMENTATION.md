@@ -326,6 +326,14 @@ exports stay at the original path. Ownership and composition invariants are in
 
 ### Why source builds compare commits
 
+The private Android APK is versioned independently. Only native Android version
+names with a fork label (`-orcN`, `-orcN-dev` or legacy `-oscar`) use `lib/androidUpdate.ts` instead of the upstream app
+feed. The existing update poller checks after startup, hourly, and on returning
+to the foreground when the last successful check is at least five minutes old.
+About can check immediately. The separate server check is unchanged. The APK
+feed uses the connected HTTPS server's authenticated file route, not a public
+release service. See `packages/mobile/DOCUMENTATION.md` for the release contract.
+
 The fork can advance without a version change. For `forkUpdate` responses the
 running build's comparison alone controls the badge. `unknown` reports a failed
 check and preserves a confirmed offer for the same build. Source builds never

@@ -376,7 +376,10 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
         suggestedSec = vscodeInfo?.nextSuggestedCheckInSec ?? null;
       } else if (runtime === 'mobile') {
         const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : undefined;
-        info = await checkForWebUpdates('mobile', appVersion);
+        const privateRelease = getClientPlatform() === 'android'
+          ? await (await import('@/lib/androidUpdate')).checkAndroidRelease()
+          : null;
+        info = privateRelease ?? await checkForWebUpdates('mobile', appVersion);
         suggestedSec = info?.nextSuggestedCheckInSec ?? null;
       }
 

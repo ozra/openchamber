@@ -1,5 +1,40 @@
 # Mobile
 
+## Private Android releases
+
+The fork uses the existing Android Gradle version overrides:
+`OPENCHAMBER_ANDROID_VERSION_NAME` (the fork label, e.g. `2.10.2-orc1` or
+`2.10.2-orc1-dev` for local work on that base) and
+`OPENCHAMBER_ANDROID_VERSION_CODE` (strictly increasing integer).
+Keep the application ID and previous signing identity. Verify the signed APK
+with `apksigner verify --print-certs`, compare the signer with the previous
+APK, and check the package and both version fields with `aapt2 dump badging`.
+Do not regenerate the key. A web deployment alone does not publish an APK.
+
+Only when publishing a private release, place `OpenChamber-<versionCode>.apk`
+in `/opt/sysop/openchamber-android/` on the connected server. Verify its
+SHA-256 before atomically replacing `latest-fork.json` in that same directory.
+Keep `latest.json` and `OpenChamber-3.apk` at the `1.0.2-oscar` bridge:
+build 2 only accepts `-oscar` and build 3 switches to the new feed. Never
+increment the fork publication number merely for an Android rebuild.
+The exact fields are `versionCode` (number), `version` (three numeric segments
+and `-orcN`, `-orcN-dev` or legacy `-oscar`), and `sha256` (64 lowercase hex characters). Never put URLs,
+access tokens or signing material in the manifest. Retain the previous APK
+for users with an earlier download notice. Both files are read through the
+existing authenticated file route; no static public web root is involved.
+
+On tap, `downloadAndroidUpdate.ts` checks that the offered path still belongs
+to the current direct HTTPS connection and obtains its bearer header. The
+Android Capacitor config disables bridge logging even in debug builds because
+the default verbose method log includes plugin arguments and credentials. The
+`AndroidUpdate` plugin streams at most 150 MiB to private cache, refuses
+redirects, and compares SHA-256, application ID, exact version, strictly newer
+build code and signing certificate before handing a read-only URI to Android.
+It requires the root `/api/fs/raw` route and direct bearer authentication;
+relay and extra proxy credentials aren't supported for installation. Android
+requires per-source approval and final confirmation. If the permission dialog
+interrupts the install, return to About and tap Download again.
+
 ## Build and device tooling
 
 ### Ownership
