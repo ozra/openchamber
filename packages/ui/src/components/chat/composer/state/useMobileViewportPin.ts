@@ -2,6 +2,7 @@
 import React from 'react';
 
 import { isCapacitorApp, isIPadDevice } from '@/lib/platform';
+import { mobileZoomScale } from '@/lib/mobileZoom';
 import type { ComposerEditorHandle } from '../editor/ComposerEditor';
 
 const isAndroidBrowser = (): boolean => /Android/i.test(navigator.userAgent);
@@ -126,13 +127,14 @@ export function useMobileViewportPin(options: MobileViewportPinOptions): void {
         document.documentElement.classList.add('oc-browser-kb-fullscreen');
 
         const apply = () => {
-            const top = Math.max(0, Math.floor(vv.offsetTop));
-            const layoutHeight = document.documentElement.clientHeight;
+            const scale = mobileZoomScale();
+            const top = Math.max(0, Math.floor(vv.offsetTop / scale));
+            const layoutHeight = document.documentElement.clientHeight / scale;
             form.style.position = 'fixed';
             form.style.left = '0';
             form.style.right = '0';
             form.style.top = `${top}px`;
-            form.style.height = `${Math.floor(Math.min(vv.height, layoutHeight - top))}px`;
+            form.style.height = `${Math.floor(Math.min(vv.height / scale, layoutHeight - top))}px`;
             form.style.zIndex = '40';
             form.style.background = 'var(--background)';
         };
@@ -173,8 +175,9 @@ export function useMobileViewportPin(options: MobileViewportPinOptions): void {
         const tracker = createPinTracker(() => {
             const rect = slot.getBoundingClientRect();
             const vvLeft = vv.offsetLeft;
-            const left = Math.ceil(Math.max(rect.left, vvLeft));
-            const width = Math.floor(Math.min(rect.right, vvLeft + vv.width)) - left;
+            const scale = mobileZoomScale();
+            const left = Math.ceil(Math.max(rect.left, vvLeft) / scale);
+            const width = Math.floor(Math.min(rect.right, vvLeft + vv.width) / scale) - left;
             const hasBounds = width > 0;
             const pinning = lastWidth === undefined;
             if (pinning && !hasBounds) return false;
@@ -195,10 +198,10 @@ export function useMobileViewportPin(options: MobileViewportPinOptions): void {
                 }
             }
             const pin = resolveKeyboardPin({
-                layoutHeight: document.documentElement.clientHeight,
-                viewportTop: vv.offsetTop,
-                viewportHeight: vv.height,
-                columnTop: form.closest('[data-composer-bound]')?.getBoundingClientRect().top ?? 0,
+                layoutHeight: document.documentElement.clientHeight / scale,
+                viewportTop: vv.offsetTop / scale,
+                viewportHeight: vv.height / scale,
+                columnTop: (form.closest('[data-composer-bound]')?.getBoundingClientRect().top ?? 0) / scale,
                 contentHeight: form.scrollHeight,
             });
             const key = `${pin.top}|${pin.maxHeight}`;
@@ -230,7 +233,7 @@ export function useMobileViewportPin(options: MobileViewportPinOptions): void {
         const setLift = (next: number): boolean => {
             if (next === lift) return false;
             lift = next;
-            form.style.top = next > 0 ? `${-next}px` : '';
+            form.style.top = next > 0 ? `${-next / mobileZoomScale()}px` : '';
             return true;
         };
         const tracker = createPinTracker(() => {

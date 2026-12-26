@@ -17,6 +17,7 @@ interface NumberInputProps
   onClear?: () => void
   emptyLabel?: string
   deferExternalValueWhileFocused?: boolean
+  editableOnMobile?: boolean
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -58,6 +59,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       onClear,
       emptyLabel = '—',
       deferExternalValueWhileFocused = false,
+      editableOnMobile = false,
       ...props
     },
     ref
@@ -244,11 +246,11 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       handler()
     }
 
-    if (isMobile) {
+    if (isMobile && !editableOnMobile) {
       return (
         <div
           className={cn(
-            "oc-surface-elevated flex h-8 shrink-0 items-stretch overflow-x-hidden overflow-y-hidden rounded-lg border border-border bg-surface-elevated select-none overscroll-contain",
+            "oc-surface-elevated flex h-8 min-h-[38px] shrink-0 items-stretch overflow-x-hidden overflow-y-hidden rounded-lg border border-border bg-surface-elevated select-none overscroll-contain",
             "[-webkit-user-select:none] [-webkit-touch-callout:none]",
             "disabled:pointer-events-none disabled:opacity-50",
             containerClassName
@@ -304,6 +306,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       <div
         className={cn(
           "oc-surface-elevated flex h-8 shrink-0 items-stretch overflow-x-hidden overflow-y-hidden rounded-md border border-border bg-surface-elevated",
+          isMobile && "min-h-[38px]",
           "disabled:pointer-events-none disabled:opacity-50",
           "transition-[background-color,border-color,box-shadow] duration-150 ease-in-out",
           containerClassName
@@ -316,6 +319,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           onClick={() => commitValue(committedValueRef.current - step)}
           className={cn(
             "flex h-full w-7 shrink-0 items-center justify-center overflow-x-hidden overflow-y-hidden border-e border-border p-0 leading-none touch-manipulation",
+            isMobile && "w-9",
             "text-muted-foreground hover:bg-interactive-hover hover:text-foreground",
             "disabled:pointer-events-none disabled:opacity-50",
             "transition-colors duration-150 ease-in-out"
@@ -353,6 +357,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           onClick={() => commitValue(committedValueRef.current + step)}
           className={cn(
             "flex h-full w-7 shrink-0 items-center justify-center overflow-x-hidden overflow-y-hidden border-s border-border p-0 leading-none touch-manipulation",
+            isMobile && "w-9",
             "text-muted-foreground hover:bg-interactive-hover hover:text-foreground",
             "disabled:pointer-events-none disabled:opacity-50",
             "transition-colors duration-150 ease-in-out"

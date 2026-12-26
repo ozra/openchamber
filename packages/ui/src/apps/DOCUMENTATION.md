@@ -109,7 +109,7 @@
 - Fullscreen surfaces mount heavy children after the enter transition, with a fallback for reduced motion or interruption. Settled surfaces and drawers drop transforms so iOS does not retain a compositing layer clipped to the safe-area viewport. Full-cover drawers own page-scroll locking; inline panels leave chat scrollable.
 - Focus and key handlers retain the latest close callback without rerunning on each parent render, which would steal input focus and collapse the keyboard. Closing layered pages restores their prior focus before a tap expands and focuses the composer. Escape stays with nested pages, terminals, Vim insert mode and IME candidate windows.
 - The sessions drawer stays mounted while hidden to retain its tree and play its exit slide. Its list wakes after the enter slide starts because row rebuilding in the tap frame delays animation. Header and footer hosts use remaining flex height; a full-height child would overflow by the header's height and clip the footer.
-- The phone drawer's content sits 2 px inside its safe edges. The list thumb uses space inside each row's end padding, so the row fill, indentation and text width stay in place when the thumb appears. The drawer tightens group and date spacing and list leading while keeping the session tap regions. The shared virtualizer measures the drawer's section gaps; the tablet and desktop sidebars keep their own spacing.
+- The phone drawer and transcript share a decorative gutter inside the safe edges. It measures 2 px at normal density, tapers to zero at minimum spacing and grows to about 12 px at maximum spacing. The list thumb uses space inside each row's end padding, so the row fill, indentation and text width stay in place when the thumb appears. Group and date spacing follow the padding scale. Labels and prose follow the line height scale while session tap regions retain their minimum. The shared virtualizer measures the drawer's section gaps; the tablet and desktop sidebars keep their own spacing.
 - Session lists refresh on opening and on a reconnect edge, then seed cross-directory pending requests using the newly read directory list. Cached rows show immediately; complete snapshots refresh when stale. Reordering is available only for manual project grouping, and display choices share desktop persistence.
 - The drawer starts at the top on every open, following the user's section order. The tablet sidebar scrolls to the current row on open. Neither repeats the request as live rows change. A renamed row stays mounted outside the virtual viewport. Filtered or removed rows release swipe and rename state so hidden actions cannot swallow another tap.
 - Row swipes expose actions toward the logical end, leaving the opposite gesture for drawer dismissal. A revealed row consumes the next dismissing tap or swipe. Long-press menus suppress the following touch click, while keyboard and mouse context menus leave the next click alone.
@@ -290,3 +290,14 @@ The desktop moves a row at once and reconciles later (`useWorkingChangeActions`)
 ### Why the phone's repository rows do not fold and the clean ones open in place
 
 A 44px row with a fold chevron and a name is two targets in one finger's height, so a tap on a repository's row does one thing: it makes that repository active. The Staged and Changes headings under it still fold. The row of clean repositories opens in the list, as on the desktop, and scrolls its names into view: they are rows of the same list the user is scrolling, where a sheet would cover the files a repository is being picked next to.
+
+### Mobile zoom
+
+Appearance applies 75–175% zoom in five-point steps to the mobile body, including
+portals. Reset clears the scale and leaves the separate spacing and line density
+settings intact. The browser profile or app stores the value locally.
+
+The document stays unscaled so its client height, visual viewport, native keyboard
+events and bounding rectangles use the same coordinates. Divide these distances
+by the zoom factor once when writing layout pixels inside the body. Fixed insets
+and percentage widths already reflow; viewport units need explicit conversion.

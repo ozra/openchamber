@@ -292,7 +292,7 @@ button,
    whole pixels keeps content growth on the pixel grid. */
 .message-content-text.leading-relaxed,
 .message-content-text .leading-relaxed {
-  line-height: round(1.625em, 1px);
+  line-height: round(max(1.1em, 1.625em * var(--line-height-scale, 1)), 1px);
 }
 
 /* Resolve prose per paragraph, including plain-text fallbacks. Keep direction
@@ -1402,7 +1402,7 @@ diffs-container {
 .tool-prose-text {
   font-family: var(--font-sans);
   font-size: var(--text-meta);
-  line-height: round(1.625em, 1px);
+  line-height: round(max(1.1em, 1.625em * var(--line-height-scale, 1)), 1px);
 }
 
 /* VSCode: tool cards should honor semantic code sizing, even when syntax themes inject sizes. */
@@ -1770,7 +1770,7 @@ diffs-container {
 .markdown-content {
   font-family: var(--font-sans);
   font-size: var(--text-markdown);
-  line-height: round(1.625em, 1px);
+  line-height: round(max(1.1em, 1.625em * var(--line-height-scale, 1)), 1px);
 }
 
 /* Prose sits one small step under the full text colour, so headings, which

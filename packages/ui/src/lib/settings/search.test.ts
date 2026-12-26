@@ -29,6 +29,13 @@ const runtimeCtx = {
 };
 
 describe('settings search', () => {
+  test('zoom finds Appearance only on mobile', () => {
+    for (const isMobile of [true, false]) {
+      const results = buildSettingsSearchResults({ query: 'zoom', runtimeCtx: { ...runtimeCtx, isMobile }, t, getPageTitle: (page) => page });
+      expect(results.find((result) => result.id === 'appearance.mobile-zoom')?.page).toBe(isMobile ? 'appearance' : undefined);
+    }
+  });
+
   test('quick sessions finds all three controls only on mobile', () => {
     for (const isMobile of [true, false]) {
       const results = buildSettingsSearchResults({ query: 'quick sessions', runtimeCtx: { ...runtimeCtx, isMobile }, t, getPageTitle: (page) => page });

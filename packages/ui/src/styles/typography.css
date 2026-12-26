@@ -10,27 +10,30 @@
 
   .typography-ui-header {
     font-size: var(--text-ui-header);
-    line-height: round(1.45em, 1px);
   }
 
   .typography-ui-section {
     font-size: var(--text-ui-section);
-    line-height: round(1.45em, 1px);
   }
 
   .typography-ui-label {
     font-size: var(--text-ui-label);
-    line-height: round(1.45em, 1px);
   }
 
   .typography-meta {
     font-size: var(--text-meta);
-    line-height: round(1.45em, 1px);
   }
 
   .typography-micro {
     font-size: var(--text-micro);
-    line-height: round(1.45em, 1px);
+  }
+
+  .typography-ui-header,
+  .typography-ui-section,
+  .typography-ui-label,
+  .typography-meta,
+  .typography-micro {
+    line-height: round(max(1.1em, 1.45em * var(--line-height-scale, 1)), 1px);
   }
 
   /*

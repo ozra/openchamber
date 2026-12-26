@@ -38,6 +38,14 @@ Neighbouring stores still own terminal state and the files view's open paths.
 
 ## Decisions
 
+### Why line spacing has its own scale
+
+Padding uses the square root of the spacing percentage. Text responds more
+gently, with a 15% line height reduction at 50% spacing. Relative density
+divides that result so a higher value fits more lines without moving the
+margins. Prose and UI labels round to whole pixels after scaling and keep
+a minimum of 1.1 em before rounding.
+
 ### Why the fork starts with a configured send shortcut
 
 Fresh state uses Enter for a newline and Ctrl/Cmd+Enter to send. Marking the

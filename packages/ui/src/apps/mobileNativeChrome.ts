@@ -5,6 +5,7 @@ import { observeNativeKeyboardHeight, resetHardwareKeyboardDetection, startHardw
 import { hasOpenBackLayer, subscribeBackLayers } from '@/lib/mobileBackLayers';
 import { KEYBOARD_EASING_CSS, KEYBOARD_HIDE_MS, KEYBOARD_SHOW_MS, keyboardKeyframes } from '@/lib/mobileKeyboardTiming';
 import { writeMobileKeyboardVar } from '@/lib/mobileKeyboardInsets';
+import { mobileZoomScale } from '@/lib/mobileZoom';
 import { isBackGuardEntry, pushBackGuard } from '@/lib/router/backGuard';
 import { useUIStore } from '@/stores/useUIStore';
 
@@ -169,7 +170,7 @@ export const useNativeMobileChrome = (): void => {
         }
         return movers;
       };
-      const travel = (mover: KbMover, slide: number) => (mover.base === 'shell' ? slide : keyboardHeight) * mover.factor;
+      const travel = (mover: KbMover, slide: number) => (mover.base === 'shell' ? slide : keyboardHeight) * mover.factor / mobileZoomScale();
       const moverAnimations = new WeakMap<HTMLElement, Animation>();
       const moverShift = (el: HTMLElement): number => {
         const transform = getComputedStyle(el).transform;
@@ -229,7 +230,7 @@ export const useNativeMobileChrome = (): void => {
         keyboardInShell = inShell;
         if (!layoutApplied) {
           const shell = document.querySelector('.oc-mobile-app-shell');
-          safeBottomPx = shell ? parseFloat(getComputedStyle(shell).paddingBottom) || 0 : 0;
+          safeBottomPx = shell ? parseFloat(getComputedStyle(shell).paddingBottom) * mobileZoomScale() || 0 : 0;
         }
         const slide = Math.max(0, keyboardHeight - safeBottomPx);
         root.classList.remove('oc-kb-hide');
@@ -318,7 +319,7 @@ export const useNativeMobileChrome = (): void => {
           bottom = caret.bottom;
         }
         const visibleBottom = window.innerHeight - keyboardHeight - 12;
-        const overlap = bottom - visibleBottom;
+        const overlap = (bottom - visibleBottom) / mobileZoomScale();
         if (overlap <= 0) return;
         for (let node = field.parentElement; node; node = node.parentElement) {
           const style = getComputedStyle(node);

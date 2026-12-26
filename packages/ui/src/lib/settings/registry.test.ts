@@ -28,11 +28,11 @@ import { renderSettingsRegistrySnapshot, SETTINGS_REGISTRY_SNAPSHOT_PATHS } from
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 
 describe('settings registry', () => {
-  test('a legacy server document cannot seed or overwrite the device rail', () => {
-    const rail = { promptNavigatorEnabled: false, chatRailKind: 'prompt' };
-    expect(parseSettingsDocument(rail)).toEqual({});
+  test('a legacy server document cannot seed or overwrite device rail or density settings', () => {
+    const local = { promptNavigatorEnabled: false, chatRailKind: 'prompt', padding: 75, relativeLineDensity: 110, mobileTimelineWidth: 18, mobileZoom: 125 };
+    expect(parseSettingsDocument(local)).toEqual({});
     const snapshot = buildSettingsRegistrySnapshot();
-    for (const key of Object.keys(rail)) {
+    for (const key of Object.keys(local)) {
       expect(snapshot.fields[key]).toEqual({ scope: 'device', local: true });
       expect(readAutoSaveSnapshot()).not.toHaveProperty(key);
     }

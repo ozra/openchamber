@@ -1,6 +1,33 @@
 import { SEMANTIC_TYPOGRAPHY, getTypographyVariable } from '@/lib/typography';
 import type { SemanticTypographyKey } from '@/lib/typography';
 import type { UIStoreSlice } from './types';
+import { getSafeStorage } from '../utils/safeStorage';
+import { MOBILE_ZOOM, normalizeMobileZoom } from '@/lib/mobileZoom';
+import { MOBILE_TIMELINE_WIDTH } from '@/components/chat/components/timelineRail/chatRailKind';
+
+const SPACING_KEY = 'openchamber.spacingDensity';
+const LINE_KEY = 'openchamber.relativeLineDensity';
+const TIMELINE_KEY = 'openchamber.mobileTimelineWidth';
+const ZOOM_KEY = 'openchamber.mobileZoom';
+
+export const followDeviceDensity = (apply: (spacing: number | undefined, lines: number | undefined, width: number | undefined, zoom: number) => void) => {
+  const read = (key: string, min: number, max: number) => {
+    const value = Number(getSafeStorage().getItem(key));
+    return value >= min && value <= max ? value : undefined;
+  };
+  const refresh = () => apply(
+    read(SPACING_KEY, 25, 200),
+    read(LINE_KEY, 75, 125),
+    read(TIMELINE_KEY, MOBILE_TIMELINE_WIDTH.min, MOBILE_TIMELINE_WIDTH.max),
+    normalizeMobileZoom(read(ZOOM_KEY, MOBILE_ZOOM.min, MOBILE_ZOOM.max) ?? MOBILE_ZOOM.default),
+  );
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === SPACING_KEY || event.key === LINE_KEY || event.key === TIMELINE_KEY || event.key === ZOOM_KEY) refresh();
+  };
+  window.addEventListener('storage', onStorage);
+  refresh();
+  return () => window.removeEventListener('storage', onStorage);
+};
 
 export const createAppearanceActions: UIStoreSlice<
   | 'setTheme'
@@ -14,6 +41,9 @@ export const createAppearanceActions: UIStoreSlice<
   | 'setCustomMonoFont'
   | 'setUiFontWeight'
   | 'setPadding'
+  | 'setRelativeLineDensity'
+  | 'setMobileTimelineWidth'
+  | 'setMobileZoom'
   | 'setCornerRadius'
   | 'applyTypography'
   | 'applyPadding'
@@ -67,9 +97,30 @@ export const createAppearanceActions: UIStoreSlice<
   },
 
   setPadding: (size) => {
-    const clampedSize = Math.max(50, Math.min(200, size));
+    const clampedSize = Math.max(25, Math.min(200, size));
+    getSafeStorage().setItem(SPACING_KEY, String(clampedSize));
     set({ padding: clampedSize });
     get().applyPadding();
+  },
+
+  setRelativeLineDensity: (density) => {
+    const relativeLineDensity = Math.max(75, Math.min(125, density));
+    getSafeStorage().setItem(LINE_KEY, String(relativeLineDensity));
+    set({ relativeLineDensity });
+    get().applyPadding();
+  },
+
+  setMobileZoom: (percent) => {
+    const mobileZoom = normalizeMobileZoom(percent);
+    getSafeStorage().setItem(ZOOM_KEY, String(mobileZoom));
+    set({ mobileZoom });
+  },
+
+  setMobileTimelineWidth: (width) => {
+    const { min, max } = MOBILE_TIMELINE_WIDTH;
+    const mobileTimelineWidth = Math.max(min, Math.min(max, Math.round(width)));
+    getSafeStorage().setItem(TIMELINE_KEY, String(mobileTimelineWidth));
+    set({ mobileTimelineWidth });
   },
 
   setCornerRadius: (radius) => {
@@ -98,30 +149,20 @@ export const createAppearanceActions: UIStoreSlice<
   },
 
   applyPadding: () => {
-    const { padding } = get();
+    const { padding, relativeLineDensity } = get();
     const root = document.documentElement;
 
     const scale = padding / 100;
 
-    if (scale === 1) {
+    if (scale === 1 && relativeLineDensity === 100) {
       root.style.removeProperty('--padding-scale');
-      root.style.removeProperty('--line-height-tight');
-      root.style.removeProperty('--line-height-normal');
-      root.style.removeProperty('--line-height-relaxed');
-      root.style.removeProperty('--line-height-loose');
+      root.style.removeProperty('--line-height-scale');
       return;
     }
 
-    const adjustedScale = Math.sqrt(scale);
-
-    root.style.setProperty('--padding-scale', adjustedScale.toString());
-
-    const lineHeightScale = 1 + (scale - 1) * 0.15;
-
-    root.style.setProperty('--line-height-tight', (1.25 * lineHeightScale).toFixed(3));
-    root.style.setProperty('--line-height-normal', (1.5 * lineHeightScale).toFixed(3));
-    root.style.setProperty('--line-height-relaxed', (1.625 * lineHeightScale).toFixed(3));
-    root.style.setProperty('--line-height-loose', (2 * lineHeightScale).toFixed(3));
+    root.style.setProperty('--padding-scale', Math.sqrt(scale).toString());
+    const lineHeightScale = (1 + (scale - 1) * 0.3) * 100 / relativeLineDensity;
+    root.style.setProperty('--line-height-scale', lineHeightScale.toString());
   },
 
   applyTheme: () => {

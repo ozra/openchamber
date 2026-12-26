@@ -262,6 +262,11 @@ Uploaded and extension logos keep their own colours. Monochrome logos can follow
 
 ### Why number inputs keep the latest committed value
 
+The mobile stepper normally keeps the keyboard closed. `editableOnMobile`
+lets users type precise values for wide ranges such as density without
+dozens of taps. Pair it with `deferExternalValueWhileFocused` so typing
+the first digit does not clamp the draft to the minimum.
+
 Back-to-back steps can arrive before the parent renders the new value, so the committed-value ref is the next step's source. Controlled parents must accept those commits without rejection or debounce because the ref can otherwise lead the prop; touch handling swallows the follow-up click even after layout shifts, and the control matches the mobile button height floor to avoid clipping.
 
 ### Why textareas measure their full minimum height

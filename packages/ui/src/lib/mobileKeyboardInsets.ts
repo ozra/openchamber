@@ -13,7 +13,7 @@ const values = new Map<MobileKeyboardVar, number>();
 const applyTo = (element: HTMLElement, name: MobileKeyboardVar): void => {
     const value = values.get(name);
     if (value === undefined) element.style.removeProperty(name);
-    else element.style.setProperty(name, `${value}px`);
+    else element.style.setProperty(name, `calc(${value}px / var(--oc-mobile-zoom, 1))`);
 };
 
 const applyWithin = (root: Element): void => {

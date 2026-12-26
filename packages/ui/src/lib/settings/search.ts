@@ -11,6 +11,7 @@ import type { SettingsPageSlug, SettingsRuntimeContext } from './metadata';
 import { getSettingsPageMeta } from './metadata';
 import { OPENCHAMBER_TOOLS_SEARCH_ITEMS } from './search-openchamber-tools';
 import { GENERAL_ENVIRONMENT_SEARCH_ITEMS } from './search-general-environment';
+import { APPEARANCE_DENSITY_SEARCH_ITEMS, CHAT_RAIL_SEARCH_ITEMS } from './search-device-layout';
 import { CHAT_ACTIVITY_SEARCH_ITEMS } from './search-chat-activity';
 import { CHAT_IMAGE_SEARCH_ITEMS } from './search-chat-images';
 import { CHAT_SENDING_SEARCH_ITEMS } from './search-chat-sending';
@@ -228,12 +229,7 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     titleKey: 'settings.openchamber.visual.field.editorFontSize',
     keywords: ['editor', 'font', 'text size', 'code'],
   },
-  {
-    id: 'appearance.spacing-density',
-    page: 'appearance',
-    titleKey: 'settings.openchamber.visual.field.spacingDensity',
-    keywords: ['density', 'compact', 'comfortable', 'spacing'],
-  },
+  ...APPEARANCE_DENSITY_SEARCH_ITEMS,
   {
     id: 'appearance.input-bar-offset',
     page: 'appearance',
@@ -384,19 +380,7 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     titleKey: 'settings.openchamber.visual.field.stickyUserHeader',
     keywords: ['sticky', 'pin', 'prompt', 'header', 'user messages'],
   },
-  {
-    id: 'chat.prompt-navigator',
-    page: 'chat',
-    titleKey: 'settings.openchamber.visual.field.chatRail',
-    keywords: ['prompt', 'navigator', 'navigation', 'timeline', 'rail', 'scroll'],
-  },
-  {
-    id: 'chat.conversation-map',
-    isAvailable: (ctx) => !ctx.isMobile,
-    page: 'chat',
-    titleKey: 'settings.openchamber.visual.field.conversationMapVisibility',
-    keywords: ['timeline', 'rail', 'map', 'preview', 'excerpt', 'hover', 'minimap'],
-  },
+  ...CHAT_RAIL_SEARCH_ITEMS,
   {
     id: 'chat.collapsible-user-messages',
     page: 'chat',

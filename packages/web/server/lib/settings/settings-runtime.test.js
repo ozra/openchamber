@@ -1663,15 +1663,15 @@ describe('settings runtime: preferences.json split', () => {
     const { runtime, tempRoot, cleanup } = await createRuntime();
     try {
       const preferencesPath = path.join(tempRoot, 'preferences.json');
-      await runtime.persistSettings({ fontSize: 100, padding: 100 });
+      await runtime.persistSettings({ fontSize: 100, chatFontSize: 100 });
       const first = await readJson(preferencesPath);
       await new Promise((resolve) => setTimeout(resolve, 5));
-      await runtime.persistSettings({ fontSize: 100, padding: 120 });
+      await runtime.persistSettings({ fontSize: 100, chatFontSize: 120 });
       const second = await readJson(preferencesPath);
 
       expect(second.fields.fontSize.updatedAt).toBe(first.fields.fontSize.updatedAt);
-      expect(second.fields.padding.updatedAt).toBeGreaterThan(first.fields.padding.updatedAt);
-      expect(second.fields.padding.value).toBe(120);
+      expect(second.fields.chatFontSize.updatedAt).toBeGreaterThan(first.fields.chatFontSize.updatedAt);
+      expect(second.fields.chatFontSize.value).toBe(120);
     } finally {
       await cleanup();
     }

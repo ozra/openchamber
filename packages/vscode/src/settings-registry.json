@@ -840,10 +840,6 @@
     "uiFontWeight": {
       "scope": "profile"
     },
-    "padding": {
-      "scope": "profile",
-      "perSurface": true
-    },
     "cornerRadius": {
       "scope": "profile",
       "perSurface": true
@@ -1145,6 +1141,22 @@
       ]
     },
     "theme": {
+      "scope": "device",
+      "local": true
+    },
+    "padding": {
+      "scope": "device",
+      "local": true
+    },
+    "relativeLineDensity": {
+      "scope": "device",
+      "local": true
+    },
+    "mobileTimelineWidth": {
+      "scope": "device",
+      "local": true
+    },
+    "mobileZoom": {
       "scope": "device",
       "local": true
     },

@@ -1,5 +1,25 @@
 /* Mobile Adaptations - All Devices */
 
+/* Keep the document's clientHeight in VisualViewport coordinates. Body zoom
+   includes portals and reflows normal and fixed boxes, but viewport units
+   and native insets still need conversion to the body's layout pixels. */
+:root.device-mobile body {
+  zoom: var(--oc-mobile-zoom, 1);
+  --oc-mobile-height: calc(100dvh / var(--oc-mobile-zoom, 1));
+}
+
+:root.device-mobile .oc-mobile-app-shell {
+  height: var(--oc-mobile-height);
+}
+
+:root.device-mobile:not(.oc-capacitor-app) .pwa-overlay-panel {
+  max-height: calc(var(--oc-mobile-height) - 0.75rem);
+}
+
+:root.device-mobile main.min-h-dvh:not(.oc-keyboard-fill-screen) {
+  min-height: var(--oc-mobile-height);
+}
+
 /* General mobile improvements for all mobile devices */
 @media (max-width: 1024px) {
   /* Override CSS custom properties for mobile */
@@ -305,11 +325,14 @@
        viewport rules; the Capacitor app manages its own height. */
     :root.device-mobile:not(.desktop-runtime):not(.oc-capacitor-app),
     :root.device-tablet:not(.desktop-runtime):not(.oc-capacitor-app),
-    :root.mobile-pointer:not(.desktop-runtime):not(.oc-capacitor-app),
+    :root.mobile-pointer:not(.desktop-runtime):not(.oc-capacitor-app) {
+      height: 100vh;
+    }
+
     :root.device-mobile:not(.desktop-runtime):not(.oc-capacitor-app) body,
     :root.device-tablet:not(.desktop-runtime):not(.oc-capacitor-app) body,
     :root.mobile-pointer:not(.desktop-runtime):not(.oc-capacitor-app) body {
-      height: 100vh;
+      height: calc(100vh / var(--oc-mobile-zoom, 1));
     }
 
     /* Fix iOS viewport issues */
@@ -408,13 +431,13 @@
        keep the vh-based fallback. Newer browsers use 100dvh so Android
        Chrome's collapsible URL bar doesn't push the dialog footer off-screen. */
     max-height: calc(
-      100vh
+      100vh / var(--oc-mobile-zoom, 1)
       - var(--oc-safe-area-top, 0px)
       - var(--oc-safe-area-bottom-visual, 0px)
       - 20px
     );
     max-height: calc(
-      100dvh
+      100dvh / var(--oc-mobile-zoom, 1)
       - var(--oc-safe-area-top, 0px)
       - var(--oc-safe-area-bottom-visual, 0px)
       - 20px
@@ -548,17 +571,33 @@
 
 /* The mobile browser can expose real insets outside standalone mode as well.
    The native shell keeps its own insets and keyboard compensation. */
-:root.device-mobile:not(.desktop-runtime):not(.oc-capacitor-app) {
-  --oc-safe-area-top: env(safe-area-inset-top, 0px);
-  --oc-safe-area-right: env(safe-area-inset-right, 0px);
-  --oc-safe-area-bottom: env(safe-area-inset-bottom, 0px);
-  --oc-safe-area-left: env(safe-area-inset-left, 0px);
+:root.device-mobile:not(.desktop-runtime):not(.oc-platform-android) {
+  --oc-safe-area-top: calc(env(safe-area-inset-top, 0px) / var(--oc-mobile-zoom, 1));
+  --oc-safe-area-right: calc(env(safe-area-inset-right, 0px) / var(--oc-mobile-zoom, 1));
+  --oc-safe-area-bottom: calc(env(safe-area-inset-bottom, 0px) / var(--oc-mobile-zoom, 1));
+  --oc-safe-area-left: calc(env(safe-area-inset-left, 0px) / var(--oc-mobile-zoom, 1));
 }
 
-/* The shell clears physical safe areas. The 2px gutter is for transcript rows
-   only, leaving nested columns, the composer footer and selection alone. */
+/* Keep the existing 2px at normal spacing. Below it, taper to zero at
+   minimum spacing. Above it, allow the full 12px reading margin. */
+.oc-phone-app-shell,
+.oc-phone-sessions-drawer {
+  --oc-phone-gutter: max(
+    4px * var(--padding-scale, 1) - 2px,
+    24px * var(--padding-scale, 1) - 22px
+  );
+}
+
+/* The shell clears physical safe areas. Leave nested columns, the composer
+   footer and selection alone. */
 .oc-phone-app-shell .chat-scroll .chat-message-column:where(:not(.chat-message-column .chat-message-column, [data-list-row="footer"] *)) {
-  padding-inline: 2px;
+  padding-inline-start: var(--oc-phone-gutter);
+  padding-inline-end: var(--oc-phone-chat-end, var(--oc-phone-gutter));
+}
+
+/* The rail's reserved width already includes the reading gap. */
+.oc-phone-app-shell [data-timeline-rail="mobile"] {
+  --oc-phone-chat-end: 0px;
 }
 
 .oc-phone-app-shell .chat-scroll .oc-chat-history-header {
@@ -567,15 +606,15 @@
 }
 
 .oc-phone-app-shell .chat-scroll [data-message-id] .markdown-content {
-  --markdown-paragraph-spacing: 0.375rem;
+  --markdown-paragraph-spacing: calc(0.375rem * var(--padding-scale, 1));
 }
 
 .oc-phone-app-shell .chat-scroll [data-message-id] .markdown-content :is(p, li, blockquote) {
-  line-height: 1.375;
+  line-height: round(max(1.1em, 1.375em * var(--line-height-scale, 1)), 1px);
 }
 
 .oc-phone-app-shell .chat-scroll [data-user-message-bubble] {
-  padding-block: 0.375rem;
+  padding-block: calc(0.375rem * var(--padding-scale, 1));
 }
 
 /* On phones, only the pill's separate background-work action remains. */
@@ -585,12 +624,12 @@
 }
 
 .oc-phone-sessions-drawer {
-  --oc-session-row-pad-start: 0.25rem;
-  --oc-session-row-pad-end: 0.375rem;
+  --oc-session-row-pad-start: calc(0.25rem * var(--padding-scale, 1));
+  --oc-session-row-pad-end: calc(0.375rem * var(--padding-scale, 1));
 }
 
 .oc-phone-sessions-drawer :is(.oc-sessions-header, .oc-sessions-search, .oc-sessions-list, .oc-sessions-footer) {
-  padding-inline: 2px;
+  padding-inline: var(--oc-phone-gutter);
 }
 
 /* The thumb overlays the row's end padding on phones; the drawer's safe-area
@@ -600,7 +639,7 @@
 }
 
 .oc-phone-sessions-drawer .oc-sessions-list-wrapper span:is(.typography-ui-label, .typography-micro) {
-  line-height: 1.25;
+  line-height: round(max(1.1em, 1.25em * var(--line-height-scale, 1)), 1px);
 }
 
 /* The compact session tile and its controls share one hit region per row.
@@ -624,30 +663,30 @@
 }
 
 .oc-phone-sessions-drawer .oc-sessions-date-heading {
-  padding-block: 0.25rem 0.125rem;
-  line-height: 1.25;
+  padding-block: calc(0.25rem * var(--padding-scale, 1)) calc(0.125rem * var(--padding-scale, 1));
+  line-height: round(max(1.1em, 1.25em * var(--line-height-scale, 1)), 1px);
 }
 
 /* Trim the virtual rows' section padding without changing their hit regions.
    The virtualizer measures this same padding for settled rows. */
 .oc-phone-sessions-drawer :is([data-sidebar-virtual-ready], [data-sidebar-virtual-pending]) > .pb-4 {
-  padding-bottom: 0.5rem;
+  padding-bottom: calc(0.5rem * var(--padding-scale, 1));
 }
 
 .oc-phone-sessions-drawer :is([data-sidebar-virtual-ready], [data-sidebar-virtual-pending]) > .pb-3 {
-  padding-bottom: 0.375rem;
+  padding-bottom: calc(0.375rem * var(--padding-scale, 1));
 }
 
 .oc-phone-sessions-drawer :is([data-sidebar-virtual-ready], [data-sidebar-virtual-pending]) > .pb-3::after {
-  bottom: calc((0.375rem - 1px) / 2);
+  bottom: calc((0.375rem * var(--padding-scale, 1) - 1px) / 2);
 }
 
 .oc-phone-sessions-drawer :is([data-sidebar-virtual-ready], [data-sidebar-virtual-pending]) > .pb-2 {
-  padding-bottom: 0.25rem;
+  padding-bottom: calc(0.25rem * var(--padding-scale, 1));
 }
 
 .oc-phone-sessions-drawer :is([data-sidebar-virtual-ready], [data-sidebar-virtual-pending]) > .pb-1\.5 {
-  padding-bottom: 0.1875rem;
+  padding-bottom: calc(0.1875rem * var(--padding-scale, 1));
 }
 
 /* Phone toasts between their two side offsets. Sonner's narrow-screen CSS sizes
@@ -676,11 +715,11 @@
    <html> (env() still reads 0 on WebViews without the safe-area passthrough
    fix), so read those first and fall back to env(). */
 :root.oc-capacitor-app.oc-platform-android {
-  --oc-safe-area-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
-  --oc-safe-area-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
-  --oc-safe-area-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --oc-safe-area-top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) / var(--oc-mobile-zoom, 1));
+  --oc-safe-area-right: calc(var(--safe-area-inset-right, env(safe-area-inset-right, 0px)) / var(--oc-mobile-zoom, 1));
+  --oc-safe-area-bottom: calc(var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) / var(--oc-mobile-zoom, 1));
   --oc-safe-area-bottom-visual: clamp(0px, calc(var(--oc-safe-area-bottom) * 0.35), 12px);
-  --oc-safe-area-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --oc-safe-area-left: calc(var(--safe-area-inset-left, env(safe-area-inset-left, 0px)) / var(--oc-mobile-zoom, 1));
 }
 
 :root.oc-capacitor-app.oc-platform-android .header-safe-area {
@@ -786,7 +825,7 @@
 }
 
 :root.oc-capacitor-app .oc-mobile-app-shell {
-  height: calc(100dvh - var(--oc-kb-layout, 0px));
+  height: calc(var(--oc-mobile-height, 100dvh) - var(--oc-kb-layout, 0px));
   /* Reserve the bottom safe area only while the keyboard is down — when it's up the
      inset cancels it out (the home indicator is hidden and the composer should sit
      flush above the keyboard). The shell keeps its own bg behind this padding. */
@@ -799,9 +838,9 @@
    12px over the top row, enough to clear the curve. A top inset (a phone in
    portrait, an iPad) or a left one (a phone in landscape) already clears it,
    and the min() then goes negative and the max() keeps the real inset. */
-:root.oc-capacitor-app:not(.oc-platform-android) {
+:root.oc-capacitor-app:not(.oc-platform-android):not(.desktop-runtime) {
   --oc-corner-clearance: max(0px, min(12px, calc(12px - (env(safe-area-inset-top, 0px) + env(safe-area-inset-left, 0px)) * 1000)));
-  --oc-safe-area-top: max(env(safe-area-inset-top, 0px), var(--oc-corner-clearance));
+  --oc-safe-area-top: max(calc(env(safe-area-inset-top, 0px) / var(--oc-mobile-zoom, 1)), var(--oc-corner-clearance));
 }
 
 /* The iPad sidebar sits in that shell, so its footer has the bottom room
@@ -883,7 +922,7 @@
    both the keyboard inset and the top safe area from the available height. */
 :root.oc-capacitor-app .pwa-overlay-panel {
   max-height: calc(
-    100dvh
+    var(--oc-mobile-height, 100dvh)
     - var(--oc-keyboard-inset, 0px)
     - max(0.75rem, env(safe-area-inset-top))
   );
@@ -897,7 +936,7 @@
    first frame; the strip they give up is the page's own background.
    min-height: 0 neutralises the Tailwind min-h-dvh baseline. */
 :root.oc-capacitor-app .oc-keyboard-fill-screen {
-  height: calc(100dvh - var(--oc-keyboard-inset, 0px));
+  height: calc(var(--oc-mobile-height, 100dvh) - var(--oc-keyboard-inset, 0px));
   min-height: 0;
 }
 
@@ -909,11 +948,11 @@
    only fails later, computing to auto. */
 @supports not (height: 100dvh) {
   :root.oc-capacitor-app .oc-mobile-app-shell {
-    height: calc(100vh - var(--oc-kb-layout, 0px));
+    height: calc(100vh / var(--oc-mobile-zoom, 1) - var(--oc-kb-layout, 0px));
   }
 
   :root.oc-capacitor-app .oc-keyboard-fill-screen {
-    height: calc(100vh - var(--oc-keyboard-inset, 0px));
+    height: calc(100vh / var(--oc-mobile-zoom, 1) - var(--oc-keyboard-inset, 0px));
   }
 }
 
@@ -1172,7 +1211,7 @@
      thing — pin the shell to 100lvh, which always reports full screen height.
      Initial geometry is identical (lvh == dvh on load). */
   :root:not(.oc-capacitor-app) .oc-mobile-app-shell {
-    height: 100lvh;
+    height: calc(100lvh / var(--oc-mobile-zoom, 1));
   }
 
   /* Top toasts: same offset the Capacitor shell already applies — without it

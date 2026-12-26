@@ -1,4 +1,5 @@
 import React from 'react';
+import { DensityFields, MobileZoomField } from './DeviceDensityFields';
 import { ThemeAppearancePicker } from './ThemeAppearancePicker';
 
 import { DEFAULT_EDITOR_FONT_SIZE, useUIStore } from '@/stores/useUIStore';
@@ -178,8 +179,6 @@ export const OpenChamberVisualSettings: React.FC<OpenChamberVisualSettingsProps>
     const uiFontWeight = useUIStore(state => state.uiFontWeight);
     const setUiFontWeight = useUIStore(state => state.setUiFontWeight);
     const webFontsBlocked = useEnterpriseMode();
-    const padding = useUIStore(state => state.padding);
-    const setPadding = useUIStore(state => state.setPadding);
     const inputBarOffset = useUIStore(state => state.inputBarOffset);
     const setInputBarOffset = useUIStore(state => state.setInputBarOffset);
     const mobileKeyboardMode = useUIStore(state => state.mobileKeyboardMode);
@@ -370,6 +369,7 @@ export const OpenChamberVisualSettings: React.FC<OpenChamberVisualSettingsProps>
 
                 {hasLayoutSettings && (
                     <SettingsSection title={t('settings.openchamber.visual.section.densityAndType')} contentClassName={SETTINGS_FIELDS_STACK_CLASS}>
+                        {isMobile && shouldShow('spacing') && <MobileZoomField />}
                         {(shouldShow('fontSize') && !isMobile) || shouldShow('terminalFontSize') ? (
                             <SettingsTwoColumn>
                                 {shouldShow('fontSize') && !isMobile && (
@@ -613,36 +613,7 @@ export const OpenChamberVisualSettings: React.FC<OpenChamberVisualSettingsProps>
 
                         {shouldShow('spacing') || (shouldShow('inputBarOffset') && isMobile) ? (
                             <SettingsTwoColumn>
-                                {shouldShow('spacing') && (
-                                    <SettingsStackedField
-                                        label={t('settings.openchamber.visual.field.spacingDensity')}
-                                        settingsItem="appearance.spacing-density"
-                                        controlClassName="w-full"
-                                    >
-                                        <div className={SETTINGS_NUMBER_STEPPER_ROW_CLASS}>
-                                            <NumberInput
-                                                value={padding}
-                                                onValueChange={setPadding}
-                                                min={50}
-                                                max={200}
-                                                step={5}
-                                                className={SETTINGS_NUMBER_INPUT_CLASS}
-                                            />
-                                            <span className={SETTINGS_NUMBER_UNIT_CLASS}>%</span>
-                                            <Button size="sm"
-                                                type="button"
-                                                variant="ghost"
-                                                onClick={() => setPadding(100)}
-                                                disabled={padding === 100}
-                                                className={SETTINGS_ICON_BUTTON_CLASS}
-                                                aria-label={t('settings.openchamber.visual.actions.resetSpacingAria')}
-                                                title={t('settings.common.actions.reset')}
-                                            >
-                                                <Icon name="restart" className="h-3.5 w-3.5" />
-                                            </Button>
-                                        </div>
-                                    </SettingsStackedField>
-                                )}
+                                {shouldShow('spacing') && <DensityFields />}
                                 {shouldShow('inputBarOffset') && isMobile && (
                                     <SettingsStackedField
                                         label={t('settings.openchamber.visual.field.inputBarOffset')}

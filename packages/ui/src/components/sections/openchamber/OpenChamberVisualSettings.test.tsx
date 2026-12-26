@@ -4,6 +4,9 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { ThemeSystemProvider } from '@/contexts/ThemeSystemContext';
+import { ThemeProvider } from '@/components/providers/ThemeProvider';
+import { useUIStore } from '@/stores/useUIStore';
+import { getSafeStorage } from '@/stores/utils/safeStorage';
 import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
 import type { RuntimeAPIs } from '@/lib/api/types';
 import { I18nProvider } from '@/lib/i18n';
@@ -52,6 +55,47 @@ describe('OpenChamberVisualSettings', () => {
         if (descriptor) Object.defineProperty(globalThis, name, descriptor);
         else Reflect.deleteProperty(globalThis, name);
       }
+    }
+  });
+
+  test('mobile zoom follows the device, changes live, and resets independently of density', async () => {
+    window.__OPENCHAMBER_SURFACE__ = 'mobile';
+    const storage = getSafeStorage();
+    const { mobileZoom, padding, relativeLineDensity } = useUIStore.getState();
+    const scale = () => document.documentElement.style.getPropertyValue('--oc-mobile-zoom');
+    try {
+      storage.setItem('openchamber.mobileZoom', '120');
+      await act(async () => root.render(
+        <RuntimeAPIContext.Provider value={runtimeAPIs}>
+          <ThemeSystemProvider>
+            <ThemeProvider>
+              <I18nProvider>
+                <OpenChamberVisualSettings visibleSettings={['spacing']} />
+              </I18nProvider>
+            </ThemeProvider>
+          </ThemeSystemProvider>
+        </RuntimeAPIContext.Provider>,
+      ));
+      expect(scale()).toBe('1.2');
+      const row = host.querySelector('[data-settings-item="appearance.mobile-zoom"] [role="group"]');
+      const buttons = row?.querySelectorAll('button');
+      if (!buttons || buttons.length !== 3) throw new Error('Missing mobile zoom controls');
+      await act(async () => buttons[1].click());
+      expect(scale()).toBe('1.25');
+      expect(storage.getItem('openchamber.mobileZoom')).toBe('125');
+      for (let i = 0; i < 11; i++) await act(async () => buttons[1].click());
+      expect(scale()).toBe('1.75');
+      expect(buttons[1].disabled).toBe(true);
+      for (let i = 0; i < 21; i++) await act(async () => buttons[0].click());
+      expect(scale()).toBe('0.75');
+      expect(buttons[0].disabled).toBe(true);
+      await act(async () => buttons[2].click());
+      expect(scale()).toBe('');
+      expect(storage.getItem('openchamber.mobileZoom')).toBe('100');
+      expect(useUIStore.getState()).toMatchObject({ padding, relativeLineDensity });
+    } finally {
+      storage.removeItem('openchamber.mobileZoom');
+      await act(async () => useUIStore.setState({ mobileZoom, padding, relativeLineDensity }));
     }
   });
 

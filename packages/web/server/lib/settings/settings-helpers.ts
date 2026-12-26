@@ -145,7 +145,7 @@ type NumberSettingsKey =
   | 'inputHistoryLimit' | 'sidebarSessionBatchSize' | 'liveBrowserTabLimit' | 'sessionGoalMaxAutoTurns'
   | 'sessionGoalDefaultBudget' | 'sessionCostWarnThreshold' | 'sessionCostCriticalThreshold' | 'sessionWorkAutoDoneDays' | 'summaryThreshold' | 'summaryLength' | 'maxLastMessageLength' | 'autoDeleteAfterDays' | 'nodeAgentSlots'
   | 'tunnelSessionTtlMs' | 'tunnelHttpsPort' | 'fontSize' | 'chatFontSize' | 'terminalFontSize' | 'editorFontSize'
-  | 'padding' | 'cornerRadius' | 'inputBarOffset';
+  | 'cornerRadius' | 'inputBarOffset';
 
 type StringArraySettingsKey =
   | 'workStatusHiddenSections' | 'workStatusSectionOrder' | 'sidebarHiddenSections' | 'sidebarPageOrder' | 'sidebarHiddenPages' | 'securityScopedBookmarks'
@@ -1034,9 +1034,6 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
         .filter(isString)
         .map((shell) => shell.trim().toLowerCase())
         .filter((shell) => TERMINAL_SHELL_VALUES.has(shell)))];
-    }
-    if (isNumber(candidate.padding) && Number.isFinite(candidate.padding)) {
-      result.padding = Math.max(50, Math.min(200, Math.round(candidate.padding)));
     }
     if (isNumber(candidate.cornerRadius) && Number.isFinite(candidate.cornerRadius)) {
       result.cornerRadius = Math.max(0, Math.min(32, Math.round(candidate.cornerRadius)));

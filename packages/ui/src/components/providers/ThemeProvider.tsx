@@ -2,21 +2,14 @@ import React from 'react';
 import { isTerminalEventTarget } from '@/lib/terminalFocus';
 import { routeZoomCommand } from '@/lib/zoomCommands';
 import { DEFAULT_EDITOR_FONT_SIZE, useUIStore } from '@/stores/useUIStore';
+import { useDeviceAppearance } from '@/hooks/useDeviceAppearance';
 
 interface ThemeProviderProps {
   children: React.ReactNode;
 }
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
-  const fontSize = useUIStore((state) => state.fontSize);
-  const applyTypography = useUIStore((state) => state.applyTypography);
-  const padding = useUIStore((state) => state.padding);
-  const applyPadding = useUIStore((state) => state.applyPadding);
-
-  React.useLayoutEffect(() => {
-    applyTypography();
-    applyPadding();
-  }, [fontSize, applyTypography, padding, applyPadding]);
+  useDeviceAppearance();
 
   React.useEffect(() => {
     const handleZoom = (event: Event) => {

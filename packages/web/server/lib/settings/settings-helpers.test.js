@@ -1206,6 +1206,7 @@ describe('settings registry gate', () => {
   it('rejects device rail updates and only accepts boolean editing preferences', () => {
     const helpers = createTestHelpers();
     expect(helpers.sanitizeSettingsUpdate({ promptNavigatorEnabled: true, chatRailKind: 'prompt' })).toEqual({});
+    expect(helpers.sanitizeSettingsUpdate({ padding: 75, relativeLineDensity: 110 })).toEqual({});
     for (const key of ['allowChatFileEditing', 'allowPrivilegedChatFileEditing']) {
       expect(helpers.sanitizeSettingsUpdate({ [key]: 'true' })).toEqual({});
       for (const value of [true, false]) {
@@ -1301,7 +1302,7 @@ describe('settings registry gate', () => {
     allowPromptingSubagentSessions: true, inputSpellcheckEnabled: true, enterToSend: true, enterToSendConfigured: true, mobileReturnKeySends: true,
     largeTextPasteBehavior: 'attach', documentAttachBehavior: 'save', attachmentSaveMode: 'all', snippetPickerEnabled: false, keepModelOnAgentSwitch: true, followUpBehavior: 'steer', queueModeEnabled: true, inputHistoryScope: 'global', inputHistoryLimit: 40,
     draftStarters: [{ type: 'command', name: 'plan-feature' }], draftStartersVisible: true, draftStartersCraftGoalAdded: true, draftStartersScheduleTaskAdded: true,
-    fontSize: 100, chatFontSize: 100, terminalFontSize: 14, editorFontSize: 14, uiFont: 'inter', monoFont: 'jetbrains-mono', customUiFont: 'Maple Mono NF CN', customMonoFont: 'Maple Mono', uiFontWeight: 'balanced', padding: 100, cornerRadius: 8,
+    fontSize: 100, chatFontSize: 100, terminalFontSize: 14, editorFontSize: 14, uiFont: 'inter', monoFont: 'jetbrains-mono', customUiFont: 'Maple Mono NF CN', customMonoFont: 'Maple Mono', uiFontWeight: 'balanced', cornerRadius: 8,
     shortcutOverrides: { 'chat.send': 'mod+enter' },
     defaultModel: 'anthropic/claude', defaultVariant: 'high', defaultAgent: 'build', chatsDefaultModel: 'anthropic/claude', chatsDefaultVariant: 'high', chatsDefaultAgent: 'plan', smallModelUseDefault: false, smallModelOverride: 'anthropic/haiku', smallModelVariant: 'high',
     walkthroughModelOverride: 'anthropic/claude', walkthroughModelVariant: 'high', zenModel: 'zen/model', fallbackModel: 'openai/gpt', fallbackVariant: 'high', accountSwitchProviders: ['anthropic'],

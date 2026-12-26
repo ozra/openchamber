@@ -250,6 +250,9 @@ export interface UIStore {
   customMonoFont: string;
   uiFontWeight: UiFontWeight;
   padding: number;
+  relativeLineDensity: number;
+  mobileTimelineWidth: number;
+  mobileZoom: number;
   cornerRadius: number;
   inputBarOffset: number;
   mobileKeyboardMode: MobileKeyboardMode;
@@ -552,6 +555,9 @@ export interface UIStore {
   setCustomMonoFont: (family: string) => void;
   setUiFontWeight: (weight: UiFontWeight) => void;
   setPadding: (size: number) => void;
+  setRelativeLineDensity: (density: number) => void;
+  setMobileTimelineWidth: (width: number) => void;
+  setMobileZoom: (percent: number) => void;
   setCornerRadius: (radius: number) => void;
   setInputBarOffset: (offset: number) => void;
   setMobileKeyboardMode: (mode: MobileKeyboardMode) => void;

@@ -538,7 +538,7 @@ export const ComposerEditor = React.memo(React.forwardRef<ComposerEditorHandle, 
                     view.scrollDOM.style.maxHeight = next;
                 }
                 const overflowY = isComposerContentCapped(
-                    view.contentDOM.getBoundingClientRect().height,
+                    view.contentDOM.offsetHeight,
                     cap,
                     lineHeight,
                 ) ? 'auto' : 'hidden';

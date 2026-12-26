@@ -1,8 +1,10 @@
 import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
+import { MOBILE_TIMELINE_WIDTH } from '@/components/chat/components/timelineRail/chatRailKind';
 import { DEFAULT_SESSION_GOAL_AUDIT_TIMEOUT_SECONDS, DEFAULT_SESSION_GOAL_MAX_AUTO_TURNS } from '@/lib/sessionGoalTurnLimit';
 import { EMPTY_NOTIFICATION_TEMPLATES } from '../utils/notificationTemplates';
 import { DEFAULT_MONO_FONT, DEFAULT_UI_FONT, DEFAULT_UI_FONT_WEIGHT } from '@/lib/fontOptions';
 import { getStoredMobileKeyboardMode } from '@/lib/mobileKeyboardMode';
+import { MOBILE_ZOOM } from '@/lib/mobileZoom';
 import { LIVE_BROWSER_TABS_DEFAULT } from '@/lib/browser/liveTabs';
 import { sanitizeWorkStatusSectionOrder } from '@/components/chat/work-status/sections';
 import { DEFAULT_DOCUMENT_ATTACH_BEHAVIOR, DEFAULT_LARGE_TEXT_PASTE_BEHAVIOR, DEFAULT_EDITOR_FONT_SIZE, DEFAULT_CONTEXT_EDITOR_TREE_WIDTH, DEFAULT_GIT_SIDEBAR_WIDTH, DEFAULT_WORKFLOWS_SIDEBAR_WIDTH } from './preferences';
@@ -139,6 +141,9 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'customMonoFont'
   | 'uiFontWeight'
   | 'padding'
+  | 'relativeLineDensity'
+  | 'mobileTimelineWidth'
+  | 'mobileZoom'
   | 'cornerRadius'
   | 'inputBarOffset'
   | 'mobileKeyboardMode'
@@ -398,6 +403,9 @@ export const createInitialUIState = (): Pick<UIStore,
   customMonoFont: '',
   uiFontWeight: DEFAULT_UI_FONT_WEIGHT,
   padding: 100,
+  relativeLineDensity: 100,
+  mobileTimelineWidth: MOBILE_TIMELINE_WIDTH.default,
+  mobileZoom: MOBILE_ZOOM.default,
   cornerRadius: 18,
   inputBarOffset: 0,
   mobileKeyboardMode: getStoredMobileKeyboardMode(),

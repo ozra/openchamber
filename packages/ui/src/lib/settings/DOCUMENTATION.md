@@ -40,6 +40,16 @@
 
 `desktopKeepAwakeMode` belongs to the desktop shell. Electron reads the older `desktopKeepAwakeEnabled` flag when the mode is absent. The local desktop settings picker writes both values together through IPC.
 
+### Why spacing stays local
+
+`padding`, `relativeLineDensity`, `mobileZoom` and `mobileTimelineWidth` belong to the browser profile or app
+installation. Two phones on the same server can need different spacing.
+The existing local `ui-store` supplies the spacing fallback until the first
+local edit. Each control writes a separate storage key so another tab saving
+an older `ui-store` cannot undo the edit. The theme provider reads these
+keys on mount and on storage events. Legacy server preferences cannot seed
+or replace these values.
+
 ### Why the new session project picker remembers focus per surface
 
 `focusProjectSearchOnNewSession` is independent of `pickProjectOnNewSession`.
