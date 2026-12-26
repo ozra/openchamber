@@ -209,7 +209,8 @@ describe('ChatSettings', () => {
       const privileged = host.querySelector<HTMLElement>('[data-settings-item="chat.privileged-file-editing"]');
       if (!regular || !privileged) throw new Error('Missing editing settings');
       expect(regular.textContent).toContain('sensitive information');
-      expect(privileged.textContent).toContain('approved host integration');
+      expect(privileged.textContent).toContain('passwordless sudo');
+      expect(privileged.textContent).toContain('Each privileged save asks for confirmation');
       expect(privileged.getAttribute('aria-disabled')).toBe('true');
       await act(async () => privileged.click());
       expect(useUIStore.getState().allowPrivilegedChatFileEditing).toBe(false);

@@ -393,8 +393,9 @@ test('native tool rows match React markup and keep tool interactions on their or
         observer.disconnect();
         expect(mutations.map(({ type, attributeName, target }) => [type, attributeName, target instanceof Element ? target.tagName : target.nodeName])).toEqual([
             ['attributes', 'style', 'DIV'],
-            ['attributes', 'style', 'SPAN'],
         ]);
+        await render(<ToolPart {...input} part={status} isExpanded={false} onToggle={() => {}} isMobile />);
+        expectParity(view.element, 'failed edit keeps its tool label color and marks the icon as failed');
 
         const header = view.element.querySelector<HTMLElement>('[role="button"]')!;
         const body = view.element.lastElementChild!;

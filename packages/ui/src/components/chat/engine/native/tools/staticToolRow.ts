@@ -1,7 +1,7 @@
 import type { TurnActivityRecord } from '../../../lib/turns/types';
 import { isSkillTool } from '@/lib/opencode/tools';
 import { getRelativeFilePath } from '@/lib/path-utils';
-import { isImageFile, getToolMetadata } from '@/lib/toolHelpers';
+import { getToolLabelColorVar, isImageFile, getToolMetadata } from '@/lib/toolHelpers';
 import { getExternalFaviconUrl } from '@/lib/url';
 import { openSkillSettings } from '@/components/sections/skills/openSkillSettings';
 import { isSkillFilePath } from '../../../work-status/loadedSkills';
@@ -143,7 +143,6 @@ export function createStaticToolRow(input: StaticToolRowInput, context: NativeCo
     const titleText = document.createTextNode('');
     title.append(titleText);
     syncColor(iconContainer, ICON_COLOR);
-    syncColor(title, DESCRIPTION_COLOR);
     const icon = toolIcon(iconContainer);
     const busy = busyTitle(title);
     const fallback = textSpan();
@@ -157,6 +156,7 @@ export function createStaticToolRow(input: StaticToolRowInput, context: NativeCo
         const presentation = firstPart?.type === 'tool' ? next.toolRows?.resolvePresentation(firstPart.tool) ?? null : null;
         const displayName = presentation?.name ?? getToolMetadata(toolName).displayName;
         icon.update(toolName, presentation, next.islands);
+        syncColor(title, getToolLabelColorVar(toolName, DESCRIPTION_COLOR));
         busy.update(activities.some(isActivityRunning), `${TOOL_ROW_TITLE_CLASS} inline-flex items-center flex-shrink-0`, 1000);
         syncAttribute(title, 'title', displayName);
         syncText(titleText, displayName);

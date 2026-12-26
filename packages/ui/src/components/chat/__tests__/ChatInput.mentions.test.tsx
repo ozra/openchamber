@@ -198,6 +198,7 @@ const withComposer = (run: (composer: Composer) => Promise<void>, options?: Comp
 
 let composerCount = 0;
 const mountComposer = async (run: (composer: Composer) => Promise<void>, options?: ComposerOptions) => {
+  useUIStore.setState({ enterToSend: true });
   useProjectsStore.setState({ projects: [{ id: 'project', path: DIRECTORY }] });
   const sessionId = `ses_composer_${++composerCount}`;
   useDirectoryStore.setState({ currentDirectory: DIRECTORY });

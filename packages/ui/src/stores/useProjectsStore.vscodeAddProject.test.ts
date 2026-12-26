@@ -13,6 +13,7 @@ import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:t
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
   value: {
+    location: new URL('https://webview.example/'),
     __VSCODE_CONFIG__: {
       workspaceFolder: '/workspace/project-one',
       workspaceFolders: [{ name: 'project-one', path: '/workspace/project-one' }],

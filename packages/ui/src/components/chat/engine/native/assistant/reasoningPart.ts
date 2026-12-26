@@ -1,6 +1,7 @@
 import { busyDotPhase } from '@/components/ui/busyDotPhase';
 import { subscribeDurationTicker } from '@/hooks/useDurationTicker';
 import { REASONING_BODY_EXIT_MS, type ReasoningScroll } from '@/hooks/useReasoningBody';
+import { conversationColor } from '@/lib/conversationColors';
 import type { ReasoningPart } from '@/lib/opencode/model';
 import { afterDelay } from '@/lib/timing/afterDelay';
 import { dispatchRowExpand } from '../../../lib/scroll/timelineScrollIntent';
@@ -34,7 +35,7 @@ export function createReasoningPart(messageId: string, partId: string) {
     icon.append(iconElement('brain-ai-3', ICON_CLASS));
     iconBox.append(icon, arrow);
     const title = el('span');
-    title.style.color = 'var(--tools-description)';
+    title.style.color = conversationColor('assistant.reasoning');
     const titleText = el('span');
     const description = el('div', `flex items-center gap-1 flex-1 min-w-0 ${REASONING_DESCRIPTION_CLASS}`);
     description.style.color = 'var(--tools-description)';

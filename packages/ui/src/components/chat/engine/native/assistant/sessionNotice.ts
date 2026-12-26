@@ -1,7 +1,9 @@
 import { animate, type AnimationPlaybackControls } from 'motion';
 import type { IconName } from '@/components/icon/icons';
 import { buttonVariants } from '@/components/ui/button-variants';
+import { conversationColor, toolColor } from '@/lib/conversationColors';
 import { isInvisibleText } from '@/lib/invisibleText';
+import { noticeClass } from '@/lib/opencode/conversationClass';
 import type { ToolPart } from '@/lib/opencode/model';
 import type { SessionNotice } from '@/lib/opencode/session-notices';
 import { afterDelay } from '@/lib/timing/afterDelay';
@@ -47,7 +49,7 @@ function createNoticeLine(mode: 'plain' | 'link', openLink: (url: string) => voi
         : el('div', `${baseClass} py-1.5 sm:py-1 ps-px pe-2`);
     const icon = el('span', 'flex-shrink-0');
     icon.style.color = 'var(--tools-icon)';
-    const title = description(`${rowText} ${mode === 'link' ? 'flex-shrink-0 font-normal group-hover/notice:underline group-focus-visible/notice:underline' : descriptionText}`,
+    const title = el('span', `${rowText} ${mode === 'link' ? 'flex-shrink-0 font-normal group-hover/notice:underline group-focus-visible/notice:underline' : descriptionText}`,
         mode === 'plain' ? { dir: 'auto' } : undefined);
     if (instructionId) {
         element.dataset.reasoningBlockId = instructionId;
@@ -67,7 +69,8 @@ function createNoticeLine(mode: 'plain' | 'link', openLink: (url: string) => voi
     }
     return {
         element,
-        update(line: Extract<SessionNoticeLine, { mode: 'plain' | 'link' }>) {
+        update(line: Extract<SessionNoticeLine, { mode: 'plain' | 'link' }>, color: string) {
+            if (title.style.color !== color) title.style.color = color;
             syncIcon(icon, line.icon, cn(iconSize, line.iconClass));
             syncText(title, line.title);
             if (line.mode === 'link') {
@@ -97,7 +100,7 @@ function createDisclosure(blockId: string, group: Extract<SessionNoticeLine, { m
     const arrow = el('div');
     icon.style.color = arrow.style.color = 'var(--tools-icon)';
     icons.append(icon, arrow);
-    const title = description(REASONING_TITLE_CLASS);
+    const title = el('span', REASONING_TITLE_CLASS);
     heading.append(icons, title);
     const count = group === 'instruction' ? description(`${rowText} shrink-0 tabular-nums`, { dir: 'auto' }) : undefined;
     if (count) heading.append(count);
@@ -257,7 +260,8 @@ function createDisclosure(blockId: string, group: Extract<SessionNoticeLine, { m
     return {
         element,
         reveal() { if (!expanded) toggle(); },
-        update(line: Extract<SessionNoticeLine, { mode: 'folded' }>, nextContext: NativeContext, path?: string) {
+        update(line: Extract<SessionNoticeLine, { mode: 'folded' }>, color: string, nextContext: NativeContext, path?: string) {
+            if (title.style.color !== color) title.style.color = color;
             context = nextContext;
             updateEdit(path);
             if (isInvisibleText(line.text)) {
@@ -316,6 +320,7 @@ export function createSessionNotice(blockId: string) {
             part = nextPart;
             t = context.i18n.t;
             const line = sessionNoticeLine(notice, t, context.assistant?.repositoryUrls);
+            const color = notice.kind === 'command-failed' ? toolColor('shell') : conversationColor(noticeClass(notice));
             const nextKind = line.mode === 'folded' ? line.group : notice.kind === 'instruction' ? 'instructionInfo' : line.mode;
             if (kind !== nextKind) {
                 row?.dispose();
@@ -325,10 +330,10 @@ export function createSessionNotice(blockId: string) {
             }
             if (line.mode === 'folded') {
                 folded ??= createDisclosure(blockId, line.group);
-                folded.update(line, context, notice.kind === 'instruction' ? notice.path : undefined);
+                folded.update(line, color, context, notice.kind === 'instruction' ? notice.path : undefined);
             } else {
                 row ??= createNoticeLine(line.mode, (url) => context?.assistant?.openNoticeLink(url), notice.kind === 'instruction' ? blockId : undefined);
-                row.update(line);
+                row.update(line, color);
             }
         },
         dispose() {

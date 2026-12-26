@@ -68,7 +68,7 @@
     },
     "syntax": {
       "base": {
-        "background": "#2B2A22",
+        "background": "#201E16",
         "foreground": "#F8F8F2",
         "comment": "#C5C5C0",
         "keyword": "#AE81FF",

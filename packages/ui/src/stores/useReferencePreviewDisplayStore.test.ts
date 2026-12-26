@@ -4,7 +4,10 @@ import { afterAll, describe, expect, test } from 'bun:test';
 // store module loads.
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 const previousFetch = globalThis.fetch;
-Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: new EventTarget() });
+Object.defineProperty(globalThis, 'window', {
+    configurable: true, writable: true,
+    value: Object.assign(new EventTarget(), { location: new URL('https://preview.example/') }),
+});
 globalThis.fetch = Object.assign(async () => new Response(null, { status: 404 }), { preconnect: async () => {} });
 
 const { switchRuntimeEndpoint } = await import('@/lib/runtime-switch');

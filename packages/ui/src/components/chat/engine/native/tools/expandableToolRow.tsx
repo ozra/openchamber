@@ -11,6 +11,7 @@ import {
     executeNamespace, isEditTool, isExecuteTool, isPatchTool, isShellTool, isSubagentTool,
     isWriteTool, normalizeToolName, soleDirectCall, soleNamedCall, subagentAgent,
 } from '@/lib/opencode/tools';
+import { getToolLabelColorVar } from '@/lib/toolHelpers';
 import { cn } from '@/lib/utils';
 import { dispatchRowExpand } from '../../../lib/scroll/timelineScrollIntent';
 import { isToolExpandedInCache, readExpandedToolsCache, writeExpandedToolsCache } from '../../../message/expandedToolsCache';
@@ -21,7 +22,7 @@ import { parseDiffStats, parseWriteLineCount } from '../../../message/parts/tool
 import {
     describeOpencodeRow, describeOpenChamberRow, getToolDescription, getToolDescriptionPath, toolDisplayName,
 } from '../../../message/parts/toolRow/toolDescriptions';
-import { TOOL_PART_ERROR_CLASS, TOOL_ROW_DESCRIPTION_CLASS, TOOL_ROW_TITLE_CLASS } from '../../../message/parts/toolRow/toolRowStyles';
+import { TOOL_NORMAL_TITLE_COLOR, TOOL_PART_ERROR_CLASS, TOOL_ROW_DESCRIPTION_CLASS, TOOL_ROW_TITLE_CLASS } from '../../../message/parts/toolRow/toolRowStyles';
 import type { ToolPartProps, ToolRowContentProps, ToolStateWithMetadata } from '../../../message/parts/toolRow/types';
 import { createToolRowOpenActions } from '../../../message/parts/toolRow/useToolRowOpenActions';
 import { el, iconElement, syncAttribute, syncChildren, syncClass, syncText } from '../dom';
@@ -311,7 +312,7 @@ export function createExpandableToolRow(input: ExpandableToolRowInput, context: 
         (multi ? patchIcon : icon).update(rowTool, presentation, nextContext.islands);
         syncClass(chevronContainer, `absolute inset-0 transition-opacity flex items-center justify-center ${chevronOpacity}`);
         busy.update(isActive && !isError, cn(TOOL_ROW_TITLE_CLASS, 'flex-shrink-0'), 300);
-        syncColor(title, isError ? ERROR_COLOR : DESCRIPTION_COLOR);
+        syncColor(title, getToolLabelColorVar(tool || part.tool, TOOL_NORMAL_TITLE_COLOR));
         syncAttribute(title, 'title', multi ? undefined : displayName);
         syncText(titleText, displayName);
 
