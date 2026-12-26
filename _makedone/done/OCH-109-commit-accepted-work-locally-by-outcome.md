@@ -1,5 +1,5 @@
 ---
-status: review
+status: done
 kind: feature
 assignee:
 priority: normal
@@ -10,6 +10,7 @@ related: []
 created: 2026-12-26 14:00
 complexity: trivial
 estimated_effort: "0.1"
+ended: 2026-12-26 14:05
 ---
 # Commit accepted work locally by outcome
 
@@ -42,3 +43,11 @@ Updated AGENTS.md and tracker guide together. Standing authorization includes on
 ### 2026-12-26 14:01 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
 
 Set status=review.
+
+### 2026-12-26 14:05 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
+
+Standing rule requested and applied to this batch. Both repository instructions and tracking guide agree; acceptance does not imply publication.
+
+### 2026-12-26 14:05 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
+
+Set status=done; moved to done/.
