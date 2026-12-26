@@ -1,4 +1,6 @@
 import React from 'react';
+import { mobileZoomScale } from '@/lib/mobileZoom';
+import { isCapacitorApp } from '@/lib/platform';
 
 import { ComposerDockContext, findComposerDock, type DockComposer } from '@/components/chat/composer/state/composerDock';
 import { createPinTracker, keyboardOverlap } from '@/components/chat/composer/state/useMobileViewportPin';
@@ -97,8 +99,14 @@ export function useDockedColumnAboveKeyboard(
     docked: boolean,
     formRef: React.RefObject<HTMLFormElement | null>,
     revealCaret: () => void,
+    draftFormScrolls = false,
 ) {
     React.useLayoutEffect(() => {
+        if (isCapacitorApp()) {
+            if (!docked && !draftFormScrolls) return;
+            window.addEventListener('oc:keyboard-settled', revealCaret);
+            return () => window.removeEventListener('oc:keyboard-settled', revealCaret);
+        }
         if (!docked) return;
         const vv = window.visualViewport;
         const form = formRef.current;
@@ -107,7 +115,7 @@ export function useDockedColumnAboveKeyboard(
 
         let lastKey = '';
         const tracker = createPinTracker(() => {
-            const overlap = keyboardOverlap(document.documentElement.clientHeight, vv.offsetTop, vv.height);
+            const overlap = keyboardOverlap(document.documentElement.clientHeight, vv.offsetTop, vv.height) / mobileZoomScale();
             const key = `${overlap}|${Math.round(vv.height)}`;
             if (key === lastKey) return false;
             lastKey = key;
@@ -130,5 +138,5 @@ export function useDockedColumnAboveKeyboard(
             tracker.stop();
             column.style.height = '';
         };
-    }, [docked, formRef, revealCaret]);
+    }, [docked, draftFormScrolls, formRef, revealCaret]);
 }

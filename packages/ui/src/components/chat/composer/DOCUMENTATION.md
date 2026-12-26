@@ -2583,7 +2583,7 @@ lift, and a composer too tall to fit above the keyboard stays put.
 
 Typed text and salvage text shown after a failed dictation use the same measured
 line and screen-height limits, except while the composer scrolls with the page
-in a mobile browser (*One scroll on phones*), where neither is capped. Once the viewport reports usable space, content
+on the mobile web or in the Android app (*One scroll on phones*), where neither is capped. Once the viewport reports usable space, content
 scrolls inside the composer so the failed-dictation action row stays inside the
 chat screen. A transient non-positive viewport measurement keeps the existing
 line cap until the next resize instead of collapsing the editor to zero height.
@@ -2710,10 +2710,20 @@ and the transcript stand on every frame of a keyboard open, and
 `profile:ios keyboard` times tap to keyboard. The simulator's timing is the
 Mac's, not the phone's.
 
+## Resting phone prompt
+
+On Android Capacitor and mobile web, an empty phone composer keeps the
+open layout's 52 px minimum prompt target, rounded surface and one-row
+toolbar. A button occupies the editor's place until tapped. It uses the
+existing expand action and prompt selectors so quick launch and project
+selection can still open the keyboard. Layout alone must not request focus,
+dock the form in the transcript or pin an empty draft to the viewport.
+Text, attachments or inline drafts retain the collapsed preview on blur.
+
 ## One scroll on phones
 
-Fork-owned (OCH-062). In a mobile browser (phone layout, not the Capacitor
-shell) the open composer is never a box that scrolls on its own: the prompt
+Fork-owned (OCH-062). In a mobile browser or the Android Capacitor app (phone
+layout) the open composer is never a box that scrolls on its own: the prompt
 grows without a height cap and is part of one page scroll. The footer has one
 row for actions and model, effort and agent pickers. Picker labels truncate
 before the action buttons shrink. The rounded box has a 5 px side inset and
@@ -2734,11 +2744,15 @@ the box's side inset so the labels get the full remaining width.
   The list gives unused space in a short transcript to the margin above the
   footer. Scrolling the conversation scrolls the prompt with it; scrolling up
   shows the top of a long prompt with the conversation above it.
-- **On the draft screen** there is no transcript, so the keyboard-pinned form
+- **On the browser draft screen** there is no transcript, so the keyboard-pinned form
   (`useMobileViewportPin`, the draft pin) is the scroller: it is capped at the
   visible part of the chat column and scrolls, with the same docked row. The
   pin lasts while the draft composer is open, including dictation opened
   directly from the pill without editor focus.
+- **Android Capacitor** uses `adjustResize` instead of a browser pin. On a
+  draft the shrinking flex slot bounds the scrolling form. In a session the
+  transcript owns the scroll. Both reveal the caret at keyboard settle and
+  omit the decorative bottom gap without subtracting keyboard height twice.
 - The docked row is `[data-composer-dock-row]`, `position: sticky; bottom: 0`
   and opaque with the composer's fill. It stays visible while any line of the
   prompt is on screen and leaves with the composer when the reader scrolls far
@@ -2761,7 +2775,7 @@ the box's side inset so the labels get the full remaining width.
   (`keyboardOverlap`), so the row docks at the keyboard's edge either way.
 - Closing the composer (blur, then the usual collapse to the pill) moves it
   back into the floating slot and leaves no attribute or inline style behind.
-- Out of scope: the Capacitor shell (its keyboard choreography moves the form
+- Out of scope: the iOS Capacitor shell (its keyboard choreography moves the form
   and the riders itself), the fullscreen composer, a hardware keyboard or the
   tablet layout where the composer is always open, the `/btw` composer while it
   owns the input without opening, and tablets in a web browser, which run the

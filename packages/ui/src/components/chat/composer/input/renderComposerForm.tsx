@@ -192,8 +192,17 @@ export function renderComposerForm({
     const { handleDictationInsert, handleDictationInsertAndSend, markDictationStart, recordingActive, draftContext } = dictation;
     const compactPhone = docking.compactPhone && !mobileCommentActive;
     const selectionSessionId = messageSelectionActive ? currentSessionId : null;
-    const showMobilePill = isMobile && !mobileComposerExpanded && !isBtwActive;
-    const restingPhoneComposer = showMobilePill && !mobileCommentActive && !selectionSessionId && !recordingActive && !desktopDictating;
+    const collapsedMobile = isMobile && !mobileComposerExpanded && !isBtwActive;
+    const restingPhoneComposer = collapsedMobile && !mobileCommentActive && !selectionSessionId && !recordingActive && !desktopDictating;
+    const emptyPhoneTarget = restingPhoneComposer && compactPhone;
+    const showMobilePill = collapsedMobile && !emptyPhoneTarget;
+    const placeholder = isBtwActive
+        ? t('chat.btw.mainComposerPlaceholder')
+        : currentSessionId || newSessionDraftOpen
+            ? inputMode === 'shell'
+                ? t('chat.chatInput.placeholder.shell')
+                : t(useCompactChatPlaceholder ? 'chat.chatInput.placeholder.chatCompact' : 'chat.chatInput.placeholder.chat')
+            : t('chat.chatInput.placeholder.selectSession');
     const {
         effectiveBtwSelection, btwModelSelectorOpen, setBtwModelSelectorOpen, pinnedComposerSelection,
     } = selection;
@@ -507,7 +516,8 @@ export function renderComposerForm({
                         <div
                             ref={dictationHeightHostRef}
                             className={cn("relative overflow-hidden", isComposerExpanded && 'flex flex-1 min-h-0 flex-col')}
-                            data-composer-morph-prompt={isMobile ? 'true' : undefined}
+                            data-mobile-composer-pill={emptyPhoneTarget ? 'true' : undefined}
+                            data-composer-morph-prompt={isMobile && !emptyPhoneTarget ? 'true' : undefined}
                             onDragEnter={handleDragEnter}
                             onDragOver={handleDragOver}
                             onDropCapture={handleDropCapture}
@@ -522,7 +532,19 @@ export function renderComposerForm({
                                 }
                                 : undefined}
                         >
-                            <ComposerEditor
+                            {emptyPhoneTarget ? (
+                                <button
+                                    type="button"
+                                    data-composer-morph-prompt="true"
+                                    onClick={mobileShell.expand}
+                                    className={cn(
+                                        'block w-full min-h-[52px] cursor-text truncate px-3 pt-4 pb-2.5 text-start text-muted-foreground/60',
+                                        inputMode === 'shell' ? 'font-mono' : 'typography-markdown md:typography-ui-label',
+                                    )}
+                                >
+                                    {placeholder}
+                                </button>
+                            ) : <ComposerEditor
                                 ref={composerRef}
                                 scriptAwareWords
                                 viewStore={composerViewStore}
@@ -538,13 +560,7 @@ export function renderComposerForm({
                                 onSelectionChange={handleEditorSelectionChange}
                                 onFocus={mobileShell.onEditorFocus}
                                 onBlur={handleEditorBlur}
-                                placeholder={isBtwActive
-                                    ? t('chat.btw.mainComposerPlaceholder')
-                                    : currentSessionId || newSessionDraftOpen
-                                        ? inputMode === 'shell'
-                                            ? t('chat.chatInput.placeholder.shell')
-                                            : t(useCompactChatPlaceholder ? 'chat.chatInput.placeholder.chatCompact' : 'chat.chatInput.placeholder.chat')
-                                        : t('chat.chatInput.placeholder.selectSession')}
+                                placeholder={placeholder}
                                 editable={Boolean(currentSessionId || newSessionDraftOpen)}
                                 autoCorrect={composerAutoCorrect({ isMobile })}
                                 autoCapitalize={isMobile ? 'sentences' : 'none'}
@@ -566,7 +582,7 @@ export function renderComposerForm({
                                             : 'pt-4 pb-2',
                                     inputMode === 'shell' ? 'font-mono' : 'typography-markdown md:typography-ui-label',
                                 )}
-                            />
+                            />}
                         </div>
                     </div>
                     {isMobile ? (

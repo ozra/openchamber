@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { ConnectionNoticeHost } from '@/components/connection/ConnectionNoticeHost';
 import { useChatActionUnavailable } from '@/components/connection/connectionRecovery';
 import { cn, formatDirectoryName } from '@/lib/utils';
-import { isCapacitorApp } from '@/lib/platform';
 import { useI18n } from '@/lib/i18n';
 import { isOperatorChildSession } from '@/lib/sessionOperatorChild';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -13,7 +12,7 @@ import { useSelectedNestedSessionFolder } from '@/sync/session-admission';
 import { abortCurrentOperation } from '@/sync/session-actions';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { registerFloatingPanelClearanceReader } from '@/components/chat/composer/state/composerInsetReaders';
-import { ComposerDockContext } from '@/components/chat/composer/state/composerDock';
+import { ComposerDockContext, supportsComposerDock } from '@/components/chat/composer/state/composerDock';
 import { useComposerDockHost } from '@/hooks/useDockedComposer';
 import ScrollToBottomButton from '../components/ScrollToBottomButton';
 import { StatusRowContainer } from '../StatusRowContainer';
@@ -173,7 +172,7 @@ export const ComposerSlot: React.FC<{
     const { pinned } = useChatColumnActions();
     const showConnectionNotice = useChatActionUnavailable() && active && !pinned;
     const keepComposerMounted = useSlotHasComposerRecording(recordingSlot);
-    const dockable = isMobile && !isCapacitorApp();
+    const dockable = isMobile && supportsComposerDock();
     const composerDock = useComposerDockHost(floatingComposer ? scrollNode : null);
     const status = showRiders ? (
         <ComposerStatus userOwnsScroll={userOwnsScroll} onStatusOverlayNode={onStatusOverlayNode} />

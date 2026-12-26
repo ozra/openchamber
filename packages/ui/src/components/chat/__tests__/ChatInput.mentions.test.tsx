@@ -132,7 +132,7 @@ const { getSyncChildStores } = await import('@/sync/sync-refs');
 const { rememberEffort } = await import('@/lib/modelEfforts');
 const { useSelectionStore } = await import('@/sync/selection-store');
 const { useUIStore } = await import('@/stores/useUIStore');
-const { observeNativeKeyboardHeight } = await import('@/lib/hardwareKeyboard');
+const { observeNativeKeyboardHeight, resetHardwareKeyboardDetection } = await import('@/lib/hardwareKeyboard');
 const dictationAudio = await import('@/lib/dictation/use-dictation-audio-source');
 const { DictationStreamSender } = await import('@/lib/dictation/dictation-stream-sender');
 const { useMessageQueueStore, getMessageQueueKey } = await import('@/stores/messageQueueStore');
@@ -689,6 +689,59 @@ test('a Send click before the editor read the last committed character sends it 
     send.mockRestore();
   }
 });
+
+test('a resting phone composer with draft text keeps its collapsed preview', async () => {
+  const isMobile = useUIStore.getState().isMobile;
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  browser.happyDOM.setViewport({ width: 390, height: 844 });
+  resetHardwareKeyboardDetection();
+  try {
+    await withComposer(async ({ container, type }) => {
+      await type('Keep this draft');
+      await act(async () => { useUIStore.setState({ isMobile: true }); });
+      await settle();
+      expect(container.querySelector('[data-phone-resting-composer] [data-mobile-composer-pill]')?.textContent).toContain('Keep this draft');
+      expect(container.querySelector('.oc-compact-phone-composer')).toBeNull();
+    });
+  } finally {
+    useUIStore.setState({ isMobile });
+    browser.happyDOM.setViewport(viewport);
+  }
+});
+
+for (const platform of ['android', 'web']) {
+  test(`empty resting phone composer keeps its input area and toolbar without focus on ${platform}`, async () => {
+    const isMobile = useUIStore.getState().isMobile;
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    browser.happyDOM.setViewport({ width: 390, height: 844 });
+    resetHardwareKeyboardDetection();
+    try {
+      await withComposer(async ({ container }) => {
+        if (platform === 'android') Object.assign(window, {
+          Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' },
+        });
+        await act(async () => { useUIStore.setState({ isMobile: true }); });
+        await settle();
+        const resting = container.querySelector('[data-phone-resting-composer].oc-compact-phone-composer');
+        const target = resting?.querySelector<HTMLButtonElement>('[data-mobile-composer-pill] button[data-composer-morph-prompt]');
+        expect(target?.classList.contains('min-h-[52px]')).toBe(true);
+        expect(resting?.querySelector('[data-composer-dock-row] [data-mobile-composer-pickers]')).toBeTruthy();
+        expect(container.querySelector('.cm-content')).toBeNull();
+        expect(document.documentElement.classList.contains('oc-composer-expanded')).toBe(false);
+        await act(async () => target!.click());
+        if (platform === 'android') observeNativeKeyboardHeight(336);
+        await settle();
+        expect(container.querySelector('.oc-compact-phone-composer .cm-content')).toBeTruthy();
+        expect(container.querySelector('[data-phone-resting-composer]')).toBeNull();
+      });
+    } finally {
+      useUIStore.setState({ isMobile });
+      browser.happyDOM.setViewport(viewport);
+      Reflect.deleteProperty(window, 'Capacitor');
+      resetHardwareKeyboardDetection();
+    }
+  });
+}
 
 const withPhoneComposer = async (run: (composer: Composer) => Promise<void>) => {
   // SAFETY: the shell reads window.Capacitor to tell the native app from a browser page, as the iOS shell provides it.

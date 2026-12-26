@@ -1221,9 +1221,22 @@
   }
 }
 
-:root:not(.oc-capacitor-app) .oc-mobile-composer.oc-compact-phone-composer {
+.oc-mobile-composer.oc-compact-phone-composer {
   padding-bottom: 0 !important;
   transition: none;
+}
+
+/* Android adjustResize ends at the keyboard. Leave the shell's navigation
+   inset alone unless the keyboard is up and this phone composer is open. */
+:root.oc-platform-android.oc-keyboard-open .oc-mobile-app-shell:has(.oc-compact-phone-composer) {
+  padding-bottom: 0;
+}
+
+/* A new draft has no timeline. The shrinking flex slot bounds the form;
+   the sticky controls stay at its bottom without browser viewport pinning. */
+:root.oc-platform-android [data-composer-slot="flow"] .oc-compact-phone-composer {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 /* Paint the entire resting form above the transcript, including the pill's
@@ -1247,7 +1260,7 @@
   }
 }
 
-.oc-phone-app-shell [data-phone-resting-composer] > .chat-input-column {
+.oc-phone-app-shell [data-phone-resting-composer]:not(.oc-compact-phone-composer) > .chat-input-column {
   width: 100%;
   padding-inline: 0;
 }

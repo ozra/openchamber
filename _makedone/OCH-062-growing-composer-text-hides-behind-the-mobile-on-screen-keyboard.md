@@ -144,3 +144,23 @@ Independent review found no correctness issues. The fullscreen browser composer 
 ### 2026-11-30 21:29 · oscar
 
 Post-deploy phone feedback from Oscar: voice input seems to work well now. Follow-up requested for toolbar spacing and direct reasoning/agent selection; keep that separate from the keyboard docking and dictation fix.
+
+### 2026-12-26 11:38 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
+
+Oscar 2026-12-26 approved extending the compact phone layout to Android Capacitor, matching mobile web. Share the existing toolbar, portal and scroll logic. Native adjustResize alone owns keyboard height; remove duplicate padding, let draft form scroll inside the resized column. Preserve iOS native choreography, tablets, fullscreen and browser behavior. Verify focused cases and publish private 1.0.2-oscar (3) for device review, no live UI swap.
+
+### 2026-12-26 11:46 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
+
+Published private APK code 3 (1.0.2-oscar). Android phone now shares browser compact controls and transcript docking; native adjustResize plus scrolling flex-bounded draft. No live web swap. 16 viewport tests passed incl. Android no double inset and native iOS exclusion; built CSS Chromium fixture short/long drafts at 100/125/175% within resized 360×420 viewport passed. Await physical keyboard, dictation and scrolling review. Earlier browser acceptance items remain separate.
+
+### 2026-12-26 11:55 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
+
+Oscar: “Yes, prompt more compact now, seems good at first glance!” Positive initial Android phone feedback on the compact layout, not yet confirmation of long prompts, dictation or the update path.
+
+### 2026-12-26 14:24 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
+
+Batch commit pending: isolated check:changed reached Skyfall’s 900s time limit at type-check with 2 GiB peak. Separate lint and ratchet/size checks passed; 56 focused tests passed across viewport, editor height, timeline and Android release validation. No source commit until the full gate passes.
+
+### 2026-12-26 14:42 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
+
+Resolved the pre-commit blocker for this batch: isolated 5 GiB high / 6 GiB max, no swap, 4930 MiB Node heap. Full check:changed passed (6,988 files across 8 projects, parity, lint, Knip, ratchet, size). No persistent host changes.

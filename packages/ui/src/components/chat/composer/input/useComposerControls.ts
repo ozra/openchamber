@@ -96,7 +96,7 @@ export function useComposerControls({
     const revealCaret = React.useCallback(() => {
         if (composerRef.current?.isFocused()) composerRef.current.revealCaret();
     }, [composerRef]);
-    useDockedColumnAboveKeyboard(docking.docked, composerFormRef, revealCaret);
+    useDockedColumnAboveKeyboard(docking.docked, composerFormRef, revealCaret, docking.draftFormScrolls);
 
     const goalArmed = useSessionGoalArmStore((state) => state.armed);
 

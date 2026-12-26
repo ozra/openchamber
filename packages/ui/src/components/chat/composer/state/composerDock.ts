@@ -1,4 +1,7 @@
 import React from 'react';
+import { getClientPlatform, isCapacitorApp } from '@/lib/platform';
+
+export const supportsComposerDock = () => !isCapacitorApp() || getClientPlatform() === 'android';
 
 export type DockComposer = (docked: boolean) => boolean;
 

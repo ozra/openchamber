@@ -105,7 +105,6 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
         preferences, expansion, referencePickerState, editorState, mobilePanels, historySearchState,
         dropState, largePasteState,
     });
-    const docking = useComposerDocking({ preferences, mobileShell, expansion, sessionScope, editorState });
     const referenceDrafts = useComposerReferenceDrafts({ draftText, sessionScope });
     const queueState = useComposerQueueState({ sessionScope });
     const inlineContext = useComposerInlineContext({ sessionScope, column, preferences });
@@ -122,6 +121,9 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
     });
     const sendAvailability = useComposerSendAvailability({
         draftText, editorState, sessionScope, inlineContext, queueState, sessionLifecycle,
+    });
+    const docking = useComposerDocking({
+        preferences, mobileShell, expansion, sessionScope, editorState, hasContent: sendAvailability.hasContent,
     });
     const referencePicker = useComposerReferencePicker({
         referencePickerState, language, sessionScope, referenceDrafts,

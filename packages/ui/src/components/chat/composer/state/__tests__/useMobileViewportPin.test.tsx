@@ -109,7 +109,7 @@ describe('useMobileViewportPin', () => {
         pending.forEach((callback) => callback());
     };
 
-    const mountComposer = async (formHeight = 120, surface = TABLET_SURFACE) => {
+    const mountComposer = async (formHeight = 120, surface = TABLET_SURFACE, reveal = revealNothing) => {
         const { createRoot } = await import('react-dom/client');
         const { useMobileViewportPin } = await import('../useMobileViewportPin');
         const { useDockedColumnAboveKeyboard } = await import('@/hooks/useDockedComposer');
@@ -132,7 +132,7 @@ describe('useMobileViewportPin', () => {
                 formRef,
                 editorRef: React.createRef(),
             });
-            useDockedColumnAboveKeyboard(surface.isDocked, formRef, revealNothing);
+            useDockedColumnAboveKeyboard(surface.isDocked, formRef, reveal, surface.isDraftScreen && focused);
             return (
                 <div ref={columnRef} data-composer-bound="">
                     <div data-composer-slot ref={(slot) => {
@@ -370,6 +370,43 @@ describe('useMobileViewportPin', () => {
         expect(form.style.top).toBe('100px');
         expect(form.style.maxHeight).toBe(`${visible}px`);
         await unmount();
+    });
+
+    test('a zoomed Android draft fits the visible column above the keyboard', async () => {
+        setup({ maxTouchPoints: 5, standalone: false, userAgent: ANDROID_FIREFOX_UA });
+        document.documentElement.style.setProperty('--oc-mobile-zoom', '1.25');
+        viewport.height = SCREEN_HEIGHT - KEYBOARD_HEIGHT;
+        const { form, unmount } = await mountComposer(120, PHONE_DRAFT);
+        holdStill(2000);
+        expect(form.style.width).toBe('656px');
+        expect(form.style.top).toBe('504px');
+        await unmount();
+    });
+
+    test('Android package shares phone docking, without applying a second keyboard inset', async () => {
+        setup({ maxTouchPoints: 5, standalone: false, userAgent: ANDROID_FIREFOX_UA });
+        const { supportsComposerDock } = await import('../composerDock');
+        expect(supportsComposerDock()).toBe(true);
+        const platform = { isNativePlatform: () => true, getPlatform: () => 'android' };
+        Object.assign(window, { Capacitor: platform });
+        expect(supportsComposerDock()).toBe(true);
+        for (const draft of [true, false]) {
+            const reveal = mock(() => {});
+            const { form, column, unmount } = await mountComposer(1500, {
+                ...PHONE_DRAFT, isDraftScreen: draft, isDocked: !draft,
+            }, reveal);
+            viewport.height = SCREEN_HEIGHT - KEYBOARD_HEIGHT;
+            window.dispatchEvent(new window.Event('oc:keyboard-settled'));
+            holdStill(2000);
+            expect(form.style.position).toBe('relative');
+            expect(column.style.height).toBe('');
+            expect(reveal).toHaveBeenCalledTimes(1);
+            await unmount();
+            window.dispatchEvent(new window.Event('oc:keyboard-settled'));
+            expect(reveal).toHaveBeenCalledTimes(1);
+        }
+        platform.getPlatform = () => 'ios';
+        expect(supportsComposerDock()).toBe(false);
     });
 
     test('a docked composer leaves the form in flow and ends the chat column at the keyboard', async () => {
