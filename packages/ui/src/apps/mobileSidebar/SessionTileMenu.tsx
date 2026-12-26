@@ -44,6 +44,7 @@ export function SessionTileMenu({ close, remove, title, shortcuts, children, una
           inset: 'var(--oc-safe-area-top, 0px) var(--oc-safe-area-right, 0px) var(--oc-safe-area-bottom, 0px) var(--oc-safe-area-left, 0px)',
         }} />
         <Menu.Positioner
+          style={{ zoom: 'calc(1 / var(--oc-mobile-zoom, 1))' }}
           positionMethod="fixed"
           side="bottom"
           align="center"
@@ -55,6 +56,10 @@ export function SessionTileMenu({ close, remove, title, shortcuts, children, una
           className="z-50"
         >
           <Menu.Popup
+            style={{
+              zoom: 'var(--oc-mobile-zoom, 1)',
+              maxWidth: 'calc(var(--available-width) / var(--oc-mobile-zoom, 1))',
+            }}
             className={cn('touch-manipulation outline-none', more
               ? 'w-60 max-h-[75dvh] overflow-y-auto rounded-xl bg-popover p-1 shadow-lg [&_[role=menuitem]]:min-h-11'
               : 'grid w-[228px] grid-cols-3 gap-[12px]')}
@@ -88,7 +93,7 @@ export function SessionTileMenu({ close, remove, title, shortcuts, children, una
                 closeOnClick={index !== 8 && (index !== 0 || armed)}
                 onClick={run}
                 className={cn(
-                  'size-[68px] flex-col justify-center gap-1 rounded-[19px] bg-background p-0.5 text-center text-foreground shadow-lg dark:bg-surface-elevated active:brightness-90 data-[disabled]:opacity-100 data-[disabled]:text-muted-foreground',
+                  'aspect-square w-full flex-col justify-center gap-1 rounded-[19px] bg-background p-0.5 text-center text-foreground shadow-lg dark:bg-surface-elevated active:brightness-90 data-[disabled]:opacity-100 data-[disabled]:text-muted-foreground',
                   index === 0 && 'translate-x-1.5 translate-y-1.5 rtl:-translate-x-1.5 text-destructive',
                   index === 0 && armed && 'bg-destructive text-destructive-foreground dark:bg-destructive hover:bg-destructive data-[highlighted]:bg-destructive',
                   index === 2 && '-translate-x-1.5 translate-y-1.5 rtl:translate-x-1.5',
