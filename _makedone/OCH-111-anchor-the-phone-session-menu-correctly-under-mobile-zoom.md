@@ -42,3 +42,7 @@ Removed duplicate body zoom from the viewport positioner, restored it on the pop
 ### 2026-12-26 15:34 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
 
 Set status=review.
+
+### 2026-12-26 17:53 · Assistant (GPT-6.3 Astra, ses_d50931139ffeO70rQxAfmZ57S1)
+
+Published private Android 2.10.2-orc2 (#5) after full suite and atomic fork push of 7927872644. Verified matching build 4 signer, package/version, archive integrity, mobile entrypoint, menu zoom correction and disabled bridge logging inside APK. Re-read latest-fork.json and APK SHA-256 ef4724c9518589615f1136b471c75e56b4f731995a4987cece13a7b697248b51. Legacy feed unchanged; no web swap. Await phone verification.
