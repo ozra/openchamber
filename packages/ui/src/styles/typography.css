@@ -283,18 +283,19 @@
    slot's padding box, so they take the room as an inset. */
 [data-timeline-rail] {
   --timeline-rail-full-room: max(2rem, calc(12px + 1.25rem));
-  --timeline-rail-room: clamp(0px, 52rem - 100%, var(--timeline-rail-full-room));
+  --timeline-rail-room: clamp(0px, 48rem + var(--timeline-rail-clearance, 4rem) - 100%, var(--timeline-rail-full-room));
 }
 
 [data-chat-width] [data-timeline-rail] {
-  --timeline-rail-room: clamp(0px, 68rem - 100%, var(--timeline-rail-full-room));
+  --timeline-rail-room: clamp(0px, 64rem + var(--timeline-rail-clearance, 4rem) - 100%, var(--timeline-rail-full-room));
 }
 
 /* Keep the whole touch target clear of messages, even with full-width chat. */
 [data-timeline-rail="mobile"] {
-  --timeline-rail-scrollbar: 8px;
-  --timeline-rail-touch-width: max(36px, 2.25rem);
-  --timeline-rail-full-room: calc(var(--timeline-rail-scrollbar) + var(--timeline-rail-touch-width));
+  --timeline-rail-touch-width: calc(var(--mobile-timeline-width, 14px) + 6px * var(--padding-scale, 1));
+  --timeline-rail-full-room: var(--timeline-rail-touch-width);
+  /* A centered column splits spare space equally between its two edges. */
+  --timeline-rail-clearance: calc(2 * var(--timeline-rail-touch-width));
 }
 
 [data-timeline-rail] .chat-scroll,

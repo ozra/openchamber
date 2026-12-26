@@ -1,5 +1,6 @@
 import type { TimelineRow } from '../../lib/turns/timelineRows';
 import { laneOfKind, type RailLane, type RailSpan } from './projectRailSpans';
+import { MOBILE_TIMELINE_WIDTH } from './chatRailKind';
 
 export const RAIL_SPAN_CONTENT_CUTOFF = 10_000;
 
@@ -18,12 +19,13 @@ export type RailMetrics = { readonly [Key in keyof typeof RAIL_SIZES_REM]: numbe
     readonly hairline: number;
 };
 
-export const resolveRailMetrics = (rootFontPx: number, devicePixelRatio: number, isMobile = false): RailMetrics => {
+export const resolveRailMetrics = (rootFontPx: number, devicePixelRatio: number, isMobile = false, mobileWidth: number = MOBILE_TIMELINE_WIDTH.default): RailMetrics => {
     const ratio = devicePixelRatio > 0 ? devicePixelRatio : 1;
     const toPx = (rem: number) => Math.max(1, Math.round(rem * rootFontPx * ratio)) / ratio;
+    const laneGap = isMobile ? Math.max(1, Math.round(mobileWidth * ratio / 9)) / ratio : toPx(RAIL_SIZES_REM.laneGap);
     return {
-        spanWidth: toPx(isMobile ? 0.15625 : RAIL_SIZES_REM.spanWidth),
-        laneGap: toPx(RAIL_SIZES_REM.laneGap),
+        spanWidth: isMobile ? (mobileWidth - 4 * laneGap) / 3 : toPx(RAIL_SIZES_REM.spanWidth),
+        laneGap,
         minLength: toPx(RAIL_SIZES_REM.minLength),
         maxLength: toPx(RAIL_SIZES_REM.maxLength),
         hitReach: toPx(RAIL_SIZES_REM.hitReach),
@@ -39,6 +41,12 @@ const LANE_INDEX = { start: 0, center: 1, end: 2 } satisfies Record<RailLane, nu
 const SCALE_SEARCH_STEPS = 40;
 const OVERLAP_SHRINK_MAX = 0.3;
 const FILL_TOLERANCE_PX = 0.5;
+
+export const failureDot = (metrics: RailMetrics, isMobile: boolean) => {
+    const size = Math.max(metrics.laneGap * 2, metrics.spanWidth * 0.6);
+    const offset = isMobile ? (metrics.spanWidth - size) / 2 : metrics.spanWidth + metrics.laneGap;
+    return { size, offset };
+};
 
 export const resolveSpanLength = (contentChars: number, metrics: RailMetrics): number => {
     const chars = Math.max(0, Math.min(contentChars, RAIL_SPAN_CONTENT_CUTOFF));

@@ -5,6 +5,7 @@ import { useI18n, type I18nKey } from '@/lib/i18n';
 import { afterDelay } from '@/lib/timing/afterDelay';
 import { conversationColor, toolColor } from '@/lib/conversationColors';
 import { cn } from '@/lib/utils';
+import { mobileZoomScale } from '@/lib/mobileZoom';
 import { useUIStore } from '@/stores/useUIStore';
 
 import { useChatColumnActions } from '../../chatColumnSession';
@@ -18,6 +19,7 @@ import {
 } from './conversationMapVisibility';
 import { resolveConversationMapMetrics } from './layoutConversationMap';
 import {
+    failureDot,
     findRailSpanAt,
     layoutRailSpans,
     resolveRailMetrics,
@@ -78,7 +80,9 @@ const laneOffset = (metrics: RailMetrics, lane: RailLane): number => LANES_BY_IN
 
 const readRootFontPx = (): number => Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
 
-const readMetrics = (isMobile: boolean): RailMetrics => resolveRailMetrics(readRootFontPx(), window.devicePixelRatio, isMobile);
+const readMetrics = (isMobile: boolean): RailMetrics => resolveRailMetrics(
+    readRootFontPx(), window.devicePixelRatio, isMobile, useUIStore.getState().mobileTimelineWidth,
+);
 
 const isSameMetrics = (a: RailMetrics, b: RailMetrics): boolean => (
     a.spanWidth === b.spanWidth && a.laneGap === b.laneGap && a.minLength === b.minLength && a.maxLength === b.maxLength
@@ -111,12 +115,12 @@ const overflowMarkerStyle = (placed: PlacedRailSpan, metrics: RailMetrics): Reac
     };
 };
 
-const failedMarkerStyle = (placed: PlacedRailSpan, metrics: RailMetrics): React.CSSProperties => {
-    const dot = Math.max(metrics.laneGap * 2, metrics.spanWidth * 0.6);
+const failedMarkerStyle = (placed: PlacedRailSpan, metrics: RailMetrics, isMobile: boolean): React.CSSProperties => {
+    const { size: dot, offset } = failureDot(metrics, isMobile);
     return {
         top: placed.top + (placed.length - dot) / 2,
         height: dot,
-        insetInlineStart: laneOffset(metrics, laneOfKind(placed.span.kind)) + metrics.spanWidth + metrics.laneGap,
+        insetInlineStart: laneOffset(metrics, laneOfKind(placed.span.kind)) + offset,
         width: dot,
         background: 'var(--status-error)',
     };
@@ -302,7 +306,7 @@ export function TimelineRail({
         const layout = listRef.current?.getTimelineLayout?.();
         const node = scrollRef.current;
         const track = trackRef.current;
-        if (!layout || !node || !track) return;
+        if (!node || !track) return;
         const nextMetrics = readMetrics(isMobile);
         if (!isSameMetrics(metricsRef.current, nextMetrics)) {
             metricsRef.current = nextMetrics;
@@ -311,6 +315,7 @@ export function TimelineRail({
             setMapMetrics(resolveConversationMapMetrics(nextRootFontPx));
             setMapExtentMetrics(resolveConversationMapExtentMetrics(nextRootFontPx));
         }
+        if (!layout) return;
         const { placed: next, toRail } = layoutRailSpans({
             rows: layout.rows,
             spans: projectRailSpans(layout.entries, useUIStore.getState().showReasoningTraces),
@@ -387,10 +392,11 @@ export function TimelineRail({
         const lanes = lanesRef.current;
         if (!lanes) return -1;
         const rect = lanes.getBoundingClientRect();
-        const fromStart = direction === 'rtl' ? rect.right - clientX : clientX - rect.left;
+        const scale = mobileZoomScale();
+        const fromStart = (direction === 'rtl' ? rect.right - clientX : clientX - rect.left) / scale;
         const current = metricsRef.current;
         const laneIndex = Math.max(0, Math.min(LANES_BY_INDEX.length - 1, Math.round((fromStart - current.spanWidth / 2) / lanePitch(current))));
-        return findRailSpanAt(placedRef.current, clientY - rect.top, LANES_BY_INDEX[laneIndex], current);
+        return findRailSpanAt(placedRef.current, (clientY - rect.top) / scale, LANES_BY_INDEX[laneIndex], current);
     }, [direction]);
 
     const highlightAt = React.useCallback((clientX: number, clientY: number) => {
@@ -551,12 +557,13 @@ export function TimelineRail({
         label: t('chat.timelineRail.spanLabel', { kind: kindLabel(entry.span), preview: entry.span.preview || emptyPreviewLabel }),
         style: spanStyle(entry, metrics),
         overflowStyle: entry.overflows && entry.span.kind !== 'system' ? overflowMarkerStyle(entry, metrics) : undefined,
-        failedStyle: entry.span.toolFailed ? failedMarkerStyle(entry, metrics) : undefined,
-    })), [emptyPreviewLabel, kindLabel, metrics, optionId, placed, t]);
+        failedStyle: entry.span.toolFailed ? failedMarkerStyle(entry, metrics, isMobile) : undefined,
+    })), [emptyPreviewLabel, isMobile, kindLabel, metrics, optionId, placed, t]);
     const lanesStyle = React.useMemo<React.CSSProperties & Record<'--rail-ring', string>>(() => ({
         width: lanesWidth(metrics),
+        insetInlineEnd: isMobile ? metrics.laneGap : 0,
         '--rail-ring': `${metrics.laneGap}px`,
-    }), [metrics]);
+    }), [isMobile, metrics]);
 
     const mapLayer = React.useMemo(() => ({
         boxes: conversationMapShowsBoxes(conversationMapVisibility, mapRoom, mapExtentMetrics),
@@ -570,7 +577,7 @@ export function TimelineRail({
             ref={isMobile ? undefined : observeRoom}
             aria-label={t('chat.timelineRail.aria')}
             className="pointer-events-none absolute inset-y-3 z-20 flex flex-col items-end"
-            style={{ insetInlineEnd: isMobile ? 'var(--timeline-rail-scrollbar)' : GUTTER_END_OFFSET_PX }}
+            style={{ insetInlineEnd: isMobile ? 0 : GUTTER_END_OFFSET_PX }}
         >
             {canLoadEarlier ? (
                 <button
@@ -578,12 +585,13 @@ export function TimelineRail({
                     tabIndex={-1}
                     className={cn(
                         'pointer-events-auto mb-1.5 flex shrink-0 items-center justify-center rounded-full',
-                        isMobile ? 'size-[var(--timeline-rail-touch-width)]' : 'size-5',
+                        isMobile ? 'h-[36px] w-[var(--timeline-rail-touch-width)] px-0' : 'size-5',
                         'text-muted-foreground transition-colors',
                         'hover:bg-interactive-hover/60 hover:text-foreground',
                         isLoadingOlder ? 'cursor-wait opacity-70' : undefined,
                     )}
                     aria-label={loadEarlierLabel}
+                    style={isMobile ? { minWidth: 0 } : undefined}
                     title={isMobile ? undefined : loadEarlierLabel}
                     disabled={isLoadingOlder}
                     onClick={(event) => {
@@ -625,7 +633,7 @@ export function TimelineRail({
                 <div
                     ref={lanesRef}
                     data-dimmed={highlighted ? 'true' : undefined}
-                    className={cn('group/lanes pointer-events-none absolute inset-y-0', isMobile ? 'inset-x-0 mx-auto' : 'inset-e-0')}
+                    className="group/lanes pointer-events-none absolute inset-y-0"
                     style={lanesStyle}
                 >
                     {marks.map((mark, index) => (
@@ -649,7 +657,7 @@ export function TimelineRail({
                         'border border-[var(--surface-foreground)]/30 bg-[var(--surface-foreground)]/[0.06]',
                     )}
                     style={{
-                        insetInlineEnd: isMobile ? `calc(50% - ${lanesWidth(metrics) / 2 + metrics.laneGap}px)` : -metrics.laneGap,
+                        insetInlineEnd: isMobile ? 0 : -metrics.laneGap,
                         width: lanesWidth(metrics) + metrics.laneGap * 2,
                     }}
                 />

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
     RAIL_SPAN_CONTENT_CUTOFF,
+    failureDot,
     findRailSpanAt,
     layoutRailSpans as layoutWith,
     resolveRailMetrics,
@@ -292,6 +293,25 @@ describe('findRailSpanAt', () => {
         const placed = [placedAt(10, 10, 'user'), placedAt(10, 10, 'tool')];
         expect(findAt(placed, 15, 'start')).toBe(0);
         expect(findAt(placed, 15, 'end')).toBe(1);
+    });
+
+    test('mobile lanes fit the chosen width while desktop follows interface size', () => {
+        for (const width of [10, 14, 23, 36]) {
+            for (const ratio of [1, 2.625, 3]) {
+                const mobile = resolveRailMetrics(16, ratio, true, width);
+                expect(mobile.spanWidth * 3 + mobile.laneGap * 4).toBeCloseTo(width);
+                expect(resolveRailMetrics(16, ratio, false, width)).toEqual(resolveRailMetrics(16, ratio));
+            }
+        }
+    });
+
+    test('a mobile failure dot stays on its tool lane inside the flush frame', () => {
+        for (const ratio of [1, 2, 3]) {
+            const mobile = resolveRailMetrics(16, ratio, true);
+            const { size, offset } = failureDot(mobile, true);
+            expect(offset + size / 2).toBeCloseTo(mobile.spanWidth / 2);
+            expect(offset + size).toBeLessThanOrEqual(mobile.spanWidth + mobile.laneGap);
+        }
     });
 
     test('a span in another lane is still reached when nothing is closer', () => {

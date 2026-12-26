@@ -142,14 +142,14 @@ describe('ChatSettings', () => {
   });
 
   test('desktop keeps its cached rail while phones start off and offer only Timeline or Off', async () => {
-    const { chatRailKind, promptNavigatorEnabled } = useUIStore.getState();
+    const { chatRailKind, promptNavigatorEnabled, mobileTimelineWidth } = useUIStore.getState();
     const { migrate, partialize } = useUIStore.persist.getOptions();
     const previous = { promptNavigatorEnabled: true, chatRailKind: 'prompt' };
     try {
       expect(await migrate?.({ ...previous }, 31)).toMatchObject(previous);
       window.__OPENCHAMBER_SURFACE__ = 'mobile';
       const off = { promptNavigatorEnabled: false, chatRailKind: 'timeline' } as const;
-      expect(createInitialUIState()).toMatchObject(off);
+      expect(createInitialUIState()).toMatchObject({ ...off, mobileTimelineWidth: 14 });
       expect(await migrate?.({ ...previous }, 31)).toMatchObject(off);
       useUIStore.setState(off);
       await act(async () => root.render(<I18nProvider><ChatSettings /></I18nProvider>));
@@ -157,6 +157,18 @@ describe('ChatSettings', () => {
       if (!row) throw new Error('Missing mobile rail');
       expect(row.textContent).not.toContain('Prompt navigator');
       expect(host.querySelector('[data-settings-item="chat.conversation-map"]')).toBeNull();
+      const width = host.querySelector('[data-settings-item="chat.mobile-timeline-width"]');
+      const input = width?.querySelector('input');
+      const increase = width?.querySelector<HTMLButtonElement>('[aria-label="Increase value"]');
+      const reset = width?.querySelector<HTMLButtonElement>('[aria-label="Reset timeline width"]');
+      if (!input || !increase || !reset) throw new Error('Missing mobile timeline width controls');
+      expect(input.value).toBe('14');
+      expect(reset.disabled).toBe(true);
+      await act(async () => increase.click());
+      expect(input.value).toBe('15');
+      expect(useUIStore.getState()).toMatchObject({ ...off, mobileTimelineWidth: 15 });
+      await act(async () => reset.click());
+      expect(input.value).toBe('14');
       for (const label of ['Timeline', 'Off']) {
         const choice = [...row.querySelectorAll<HTMLElement>('button, [role="radio"]')].find((item) => item.textContent?.trim() === label);
         if (!choice) throw new Error(`Missing ${label}`);
@@ -164,8 +176,23 @@ describe('ChatSettings', () => {
         expect(partialize?.(useUIStore.getState())).toMatchObject({ ...off, promptNavigatorEnabled: label === 'Timeline' });
       }
     } finally {
-      await act(async () => useUIStore.setState({ chatRailKind, promptNavigatorEnabled }));
+      await act(async () => useUIStore.setState({ chatRailKind, promptNavigatorEnabled, mobileTimelineWidth }));
     }
+  });
+
+  test('Timeline width opens Messages from mobile search and stays hidden on desktop', async () => {
+    const id = 'chat.mobile-timeline-width';
+    const findWidth = (isMobile: boolean) => buildSettingsSearchResults({
+      query: 'rail width',
+      runtimeCtx: { ...runtimeCtx, isMobile },
+      t: (key) => key,
+      getPageTitle: (page) => page,
+    }).find((item) => item.id === id);
+    expect(findWidth(true)?.page).toBe('chat');
+    expect(findWidth(false)).toBeUndefined();
+    await act(async () => root.render(<I18nProvider><ChatSettings /></I18nProvider>));
+    expect(host.querySelector(`[data-settings-item="${id}"]`)).toBeNull();
+    expect(chatSettingsTabForSearchTarget(id)).toBe('messages');
   });
 
   test('editing search targets show warnings and privileged editing requires regular editing', async () => {
