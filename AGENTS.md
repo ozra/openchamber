@@ -73,11 +73,14 @@ For other changes, start with focused checks and run broader checks when
 required by the affected contracts, tooling or generated assets. For runnable changes:
 
 1. Verify the behavior, then give the user concrete steps to try it.
-2. After user testing passes, offer optional checks as numbered choices with
-   exact commands, what each verifies and a skip option.
-3. Run only the selected optional checks. Mark `done` only after they pass
-   and the user explicitly accepts the result. Skipping optional checks
-   never waives the commit or push gates.
+2. Oscar's acceptance is standing authorization to commit that outcome locally.
+   Run required checks and commit promptly without asking again. Keep one
+   focused commit per accepted outcome, including its tests, docs and ticket.
+   Isolate shared-file hunks; never sweep in other work or disturb another
+   session's staging. If blocked, record and report what remains uncommitted.
+3. Offer optional checks separately; they do not delay the commit. Mark `done`
+   only after explicit acceptance and any selected checks pass. Neither
+   acceptance nor a local commit authorizes a push, release or deployment.
 
 ### Before every push
 
@@ -156,7 +159,8 @@ Shared contracts must define intentional behavior for every applicable runtime: 
 ## Always-On Constraints
 
 - Do not modify `../opencode`; it is a separate repository.
-- Do not run git or GitHub commands unless the user explicitly asks.
+- Except for local Git work needed to isolate, verify and commit an accepted
+  outcome as above, do not run Git or GitHub commands unless explicitly asked.
 - Do not add dependencies unless explicitly requested.
 - Never add or log secrets, bearer tokens, pairing credentials, or sensitive user data.
 - Launch Google Chrome for automation with `--disable-features=MacAppCodeSignClone` (`scripts/perf/cdp.mjs` does). Without it each launch on macOS copies the 1.4 GB app into `$TMPDIR`, and a killed browser leaves the copy.

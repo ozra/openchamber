@@ -31,5 +31,7 @@ Shipped contracts and design decisions live in each owning module's `DOCUMENTATI
   (trivial | small | medium | large | epic) and `estimated_effort` (dev-days incl. automated
   validation). `related` is informational only.
 - Commit each ticket file with its changes, including moves to `done/`. Include every implemented ticket id in the commit message (e.g. OCH-011, OCH-012).
-- Do not run git/GitHub commands unless the user asks (repo AGENTS.md).
+- On Oscar's acceptance, commit that outcome locally after the required gates,
+  separately from unrelated work (repo AGENTS.md). Other Git/GitHub operations,
+  including pushes, still require an explicit request.
 - A comment heading is `### <YYYY-MM-DD HH:mm UTC> · <author>`. As an agent, sign `<author>` as `<agent name> (<model>, <session id>)` — for example `### 2026-11-12 16:03 · my-agent (Some Model 1.2, ses_0a1b2c3d4e5f)` — the model as your runtime names it, then that system's session id. Let `mdo comment`/`set`/`log` write the heading (`--author` or `MDO_AUTHOR` carries the whole string). Record what your runtime exposes, omit what it does not, never invent it.
